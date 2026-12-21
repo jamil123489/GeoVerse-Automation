@@ -6,16 +6,16 @@ This integration adds self-hosted Fish Speech voiceover production to GeoVerse. 
 
 - Repository: https://github.com/fishaudio/fish-speech
 - Documentation: https://speech.fish.audio/install/
-- Model family: Drama 3 or S2-Pro. For GeoVerse, evaluate **Drama 3** first.
+- Model choices (official current requirements): **Drama 3** needs an NVIDIA GPU with at least 48 GB VRAM (FP8); **S2-Pro** needs about 24 GB VRAM for GPU inference and is also documented for CPU use. Do not select a checkpoint until its license is cleared for the channel's intended use.
 - Fish Speech is a text-to-speech engine. It generates narration audio; it does not edit footage, create maps, or upload videos by itself.
 
 ## Important hardware constraint
 
-Do not run model inference on the standard GitHub-hosted runner. The current Drama 3 model is large (35B-A3B); inference requires a compatible local GPU environment and substantial VRAM/storage. GitHub Actions can orchestrate a self-hosted GPU runner, but GitHub does not provide that GPU for free.
+Do not run model inference on a standard GitHub-hosted runner. Official installation guidance lists Drama 3 at a minimum 48 GB NVIDIA GPU VRAM (FP8), while S2-Pro is 4B and needs around 24 GB VRAM for GPU use; CPU support is documented for S2-Pro but may be too slow for practical batch production. GitHub Actions can orchestrate a self-hosted machine, but GitHub does not supply a free GPU.
 
 ## License gate — read before publishing
 
-The upstream repository currently states that the code and model weights are under the Fish Audio Community License, while S2-Pro weights remain under the Fish Audio Research License. The current license includes conditions for commercial use and a revenue threshold, and hosted-service use has separate restrictions. Before using generated narration in monetized videos, review the exact current license and confirm that GeoVerse's use qualifies. Do not assume every checkpoint has identical terms.
+The upstream repository currently states that the code and Drama 3 model weights are under the Fish Audio Community License, while S2-Pro weights remain under the Fish Audio Research License. These are not interchangeable. Before using generated narration in monetized videos, review the exact current license for the selected checkpoint and confirm that GeoVerse's use qualifies. Do not assume S2-Pro is cleared for commercial YouTube use.
 
 - License: https://github.com/fishaudio/fish-speech/blob/main/LICENSE
 - Never clone or imitate a real person's voice without their prior consent.
