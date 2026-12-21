@@ -13,7 +13,24 @@ import tempfile
 from pathlib import Path
 
 
+def clean_markdown(text: str) -> str:
+    """Keep narration paragraphs; discard Markdown headings, tables and editorial notes."""
+    kept = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith("|"):
+            continue
+        if re.fullmatch(r"[-| :]+", stripped):
+            continue
+        if stripped.startswith("**لحن:**") or stripped.startswith("**یادداشت:**"):
+            continue
+        line = re.sub(r"\*\*(.*?)\*\*", r"\1", line)
+        kept.append(line)
+    return "\n\n".join(kept)
+
+
 def split_text(text: str, max_chars: int = 450) -> list[str]:
+    text = clean_markdown(text)
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     chunks: list[str] = []
     for paragraph in paragraphs:
