@@ -128,3 +128,18 @@ Compare videos of similar format and age. Do not compare a new Short's raw views
 - Never download or reuse another creator's video without rights.
 - The upload workflow remains private-only. Public publishing always requires a separate explicit owner decision.
 - Do not use engagement bait, misleading thumbnails, fabricated statistics, or mass-produced near-duplicate videos.
+
+
+## Upstream open-source projects
+
+Use official project repositories and check their current release and licence before adopting or vendoring code:
+
+- [QGIS](https://github.com/qgis/QGIS) — desktop GIS and cartographic production.
+- [Blender](https://github.com/blender/blender) — 3D terrain, camera animation and compositing.
+- [Manim Community](https://github.com/ManimCommunity/manim) — mathematical and explanatory animations.
+- [FFmpeg](https://github.com/FFmpeg/FFmpeg) — encoding, muxing and technical media checks.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) — metadata and media retrieval for content the channel owns or has permission to use; never use it to bypass copyright or access controls.
+- [Natural Earth](https://github.com/nvkelso/natural-earth-vector) — public-domain cartographic datasets; retain dataset attribution and verify dataset notes.
+- [OpenStreetMap](https://github.com/openstreetmap) — community geographic data; ODbL attribution and share-alike obligations may apply to derived databases.
+
+The channel should prefer original visualizations and openly licensed datasets over downloaded creator footage. Verify the licence of every dependency, dataset, font, sound and asset at the time of use.
