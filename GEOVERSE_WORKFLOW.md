@@ -14,7 +14,7 @@ Topics: Mixed geography / GIS / maps / Earth observation / documentary explainer
 5. **Factual and Copyright Review** — Fact-check every claim; confirm all media, images, footage, and music are properly licensed or original.
 6. **Export Metadata** — Prepare title, description, tags, thumbnail, and end screens; optimize for Shorts and long-form formats.
 7. **Owner Approval** — Submit final export to the channel owner for review and explicit approval before any upload.
-8. **Private / Unlisted Test Upload** — Upload as private or unlisted; verify playback, captions, metadata, and formatting before any public release.
+8. **Private Test Upload** — Upload the reviewed export as private through GitHub Actions; verify playback, captions, metadata and formatting before any public release.
 
 ## Publishing and Security Notes
 
