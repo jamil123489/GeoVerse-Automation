@@ -42,6 +42,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes ffmpeg
+      - name: Validate GeoVerse audience insights script
+        run: |
+          python3 -m py_compile scripts/audience_insights.py
+          python3 scripts/audience_insights.py --out out/ci/audience-insights.md
+          test -s out/ci/audience-insights.md
       - name: Record source and environment
         run: |
           mkdir -p out/ci
