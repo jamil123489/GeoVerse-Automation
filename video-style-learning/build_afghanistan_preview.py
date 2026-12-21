@@ -127,7 +127,7 @@ def main():
     download("https://huggingface.co/MahtaFetrat/Mana-Persian-Piper/resolve/main/fa_IR-mana-medium.onnx.json", voice_json)
     text_file = ROOT / "content" / "longform" / "afghanistan-borders" / "voiceover-preview-fa.txt"
     audio = OUT / "narration.wav"
-    run(["python","-m","piper","--model",voice,"--config",voice_json,"--output_file",audio], input=text_file.read_text(encoding="utf-8"), text=True, encoding="utf-8")
+    run(["piper","--model",voice,"--config",voice_json,"--output_file",audio], input=text_file.read_text(encoding="utf-8"), text=True, encoding="utf-8")
 
     final = OUT / "GeoVerse-Afghanistan-Borders-Preview.mp4"
     # Video is allowed to end after the narration or visual sequence, whichever is longer.
