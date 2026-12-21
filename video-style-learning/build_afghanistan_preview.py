@@ -35,22 +35,77 @@ def download(url: str, dest: Path):
     return dest
 
 def loc_map(item_id: str, dest: Path):
-    meta = requests.get(f"https://www.loc.gov/item/{item_id}/?fo=json", timeout=60).json()
+    """Download the best usable image rendition from a Library of Congress item.
+
+    LOC's API is heterogeneous: image_url is commonly an array of
+    protocol-relative URLs, while resources[].files contains arrays of
+    rendition dictionaries. Handle both documented response shapes.
+    """
+    response = requests.get(
+        f"https://www.loc.gov/item/{item_id}/?fo=json",
+        timeout=60,
+        headers={"User-Agent": "GeoVerseDocumentary/1.0"}
+    )
+    response.raise_for_status()
+    meta = response.json()
     urls = []
-    for key in ("image_url", "resources"):
-        value = meta.get(key)
-        if isinstance(value, list):
-            urls.extend(x for x in value if isinstance(x, str) and x.startswith("http"))
-        elif isinstance(value, str) and value.startswith("http"):
-            urls.append(value)
+
+    def add_url(value, mime=None, size=0):
+        if isinstance(value, str) and value.startswith(("http://", "https://", "//")):
+            url = "https:" + value if value.startswith("//") else value
+            if any(ext in url.lower() for ext in (".jpg", ".jpeg", ".tif", ".tiff", ".png")):
+                urls.append((url, (mime or "").lower(), size or 0))
+
+    # Item-level image_url is normally an array of URLs.
+    image_urls = meta.get("image_url") or (meta.get("item") or {}).get("image_url") or []
+    if isinstance(image_urls, str):
+        image_urls = [image_urls]
+    for index, value in enumerate(image_urls):
+        add_url(value, "image/jpeg", index)
+
+    # Full-resolution renditions are listed under resources[].files[].
+    for resource in meta.get("resources", []) or []:
+        if not isinstance(resource, dict):
+            continue
+        files = resource.get("files", []) or []
+        for file_entry in files:
+            entries = file_entry if isinstance(file_entry, list) else [file_entry]
+            for rendition in entries:
+                if not isinstance(rendition, dict):
+                    continue
+                add_url(
+                    rendition.get("url"),
+                    rendition.get("mimetype") or rendition.get("mime_type"),
+                    rendition.get("size") or rendition.get("filesize") or rendition.get("height") or 0,
+                )
+
+    # Some LOC records expose a direct image field on the resource.
+    for resource in meta.get("resources", []) or []:
+        if isinstance(resource, dict):
+            add_url(resource.get("image"), "image/jpeg", 0)
+
     if not urls:
-        raise RuntimeError(f"No downloadable image URL in LOC metadata for {item_id}")
-    # Prefer the largest available image rendition.
-    url = next((u for u in urls if "service" in u or "item" in u), urls[0])
-    data = requests.get(url, timeout=120, headers={"User-Agent":"GeoVerseDocumentary/1.0"}).content
+        raise RuntimeError(
+            f"LOC item {item_id} has no downloadable image rendition; "
+            f"response keys: {', '.join(sorted(meta.keys()))}"
+        )
+
+    # Prefer JPEG/PNG over TIFF for reliable FFmpeg input, then the largest
+    # advertised rendition. Fall back to TIFF if no browser-friendly image exists.
+    friendly = [entry for entry in urls if entry[1] in ("image/jpeg", "image/png") or
+                entry[0].lower().split("?")[0].endswith((".jpg", ".jpeg", ".png"))]
+    candidates = friendly or urls
+    url = max(candidates, key=lambda entry: entry[2])[0]
+
+    image_response = requests.get(
+        url, timeout=180, headers={"User-Agent": "GeoVerseDocumentary/1.0"}
+    )
+    image_response.raise_for_status()
+    data = image_response.content
     if len(data) < 20_000:
         raise RuntimeError(f"LOC image download too small for {item_id}: {url}")
     dest.write_bytes(data)
+    print(f"Downloaded LOC map {item_id}: {len(data):,} bytes", flush=True)
     return dest
 
 def mapcast(country: str, camera: str, basemap: str, out: Path):
