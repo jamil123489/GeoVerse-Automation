@@ -31,7 +31,7 @@ async function main() {
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   const refreshToken = process.env.GOOGLE_REFRESH_TOKEN;
   if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error("Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN in your local environment. Never commit them.");
+    throw new Error("Missing Google OAuth credentials. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN as GitHub Actions repository secrets. Never commit them.");
   }
 
   const stat = statSync(file);
