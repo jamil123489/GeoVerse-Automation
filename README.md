@@ -369,5 +369,6 @@ This repository also contains the channel-specific operating system for **GeoVer
 - [Topic backlog](data/topic-backlog.csv) — initial testable geography, GIS and Earth-observation ideas.
 - [Private YouTube uploader](.github/workflows/youtube-upload.yml) — OAuth-based upload through GitHub Actions; public publishing is disabled.
 - [YouTube OAuth setup](YOUTUBE_UPLOAD_SETUP.md) — secure GitHub Secrets instructions.
+- [Fish Speech voiceover integration](docs/GEOVERSE_FISH_SPEECH.md) — self-hosted, open-weight narration route; requires a GPU runner and license review.
 
 **No paid HeyGen service is used.** The channel system prioritizes QGIS, Blender, Manim Community, FFmpeg and other open-source tools. Some AI-agent and hosted voice/video features in the upstream AI Video Factory still require external services; use the documented zero-paid-service fallback (original script, open data, locally recorded narration and open-source rendering) when no paid keys are configured.
