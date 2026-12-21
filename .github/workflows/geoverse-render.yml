@@ -39,7 +39,7 @@ jobs:
           ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1 dist/geoverse_satellite_3d_short.mp4
 
       - name: Upload video package
-        uses: actions/upload-artifact@ea0b3e1a2de75c2eea0a6e6a8f4b7f7a9e3b2b1f # v4
+        uses: actions/upload-artifact@0b7f8abb1508181956e8e162db84b466c27e18ce # v4
         with:
           name: geoverse-satellite-3d-short
           path: |
