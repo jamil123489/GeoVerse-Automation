@@ -25,11 +25,11 @@ def main():
     with concat.open("w",encoding="utf-8") as f:
         for img in imgs:
             safe=str(img.resolve()).replace("'","'\\''")
-            f.write(f"file '{safe}'\\nduration {a.seconds_per_image}\\n")
+            f.write(f"file '{safe}'\nduration {a.seconds_per_image}\n")
         safe=str(imgs[-1].resolve()).replace("'","'\\''")
-        f.write(f"file '{safe}'\\n")
+        f.write(f"file '{safe}'\n")
     vf=f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
-    cmd=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-vf",vf,"-r","30","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(a.output)]
+    cmd=["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat),"-vf",vf,"-r","30","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart","-metadata",f"title={a.title}",str(a.output)]
     subprocess.run(cmd,check=True)
     print(f"Draft rendered: {a.output}")
     print("Note: this MVP assembles supplied visuals; add reviewed narration, captions and licensed audio in the next production pass.")
