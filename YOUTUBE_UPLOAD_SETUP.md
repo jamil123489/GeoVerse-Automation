@@ -1,72 +1,53 @@
 # GeoVerse YouTube upload setup
 
-This repository can produce the video and publishing package. The uploader below sends a finished MP4 to the YouTube channel using the YouTube Data API v3.
+GeoVerse uses GitHub Actions for the upload workflow. No paid HeyGen account or other paid video service is required for this GitHub-based upload step.
 
 ## Safety defaults
 
-- Upload privacy is restricted to `private` or `unlisted`; public publishing is deliberately disabled in this script.
-- Review the final MP4, title, description, thumbnail and rights before uploading.
-- The script does not store credentials in the repository. Keep OAuth credentials in your local environment or a secret manager.
-- A successful API response means the video was uploaded; processing and HD availability may take additional time.
+- The GitHub Actions uploader always uploads as **private**.
+- Public publishing is not enabled by this workflow.
+- Review the final MP4, title, description, thumbnail and rights before starting the upload.
+- Never commit OAuth credentials or paste them into chat.
+- A successful API response means YouTube accepted the upload; processing and HD availability may take additional time.
 
 ## One-time Google setup
 
 1. Open Google Cloud Console and create or select a project.
-2. Enable **YouTube Data API v3** for that project.
-3. Configure the OAuth consent screen for your Google account and add your account as a test user if the app is in testing.
-4. Create an OAuth client ID. A Desktop app client is suitable for a local workflow.
-5. Use Google's OAuth 2.0 authorization flow with this scope:
+2. Enable **YouTube Data API v3**.
+3. Configure the OAuth consent screen for your Google account. If the app is in testing, add the channel-owning Google account as a test user.
+4. Create an OAuth client ID and obtain an offline refresh token using this scope:
    `https://www.googleapis.com/auth/youtube.upload`
-   Request offline access and retain the refresh token securely. The Google account used in this consent flow must own or manage the GeoVerse YouTube channel.
-6. Keep the OAuth client ID, client secret and refresh token private. Never paste them into a chat, commit them, or put them in a public file.
+5. The Google account used in OAuth must own or manage the GeoVerse YouTube channel.
+6. Keep the client ID, client secret and refresh token private.
 
 Google may require additional OAuth consent-screen configuration or verification depending on the account and app status. The API project is subject to YouTube API quota.
 
-## Set local environment variables
+## Add credentials to GitHub Secrets
 
-Set these three values in the terminal session where you run the uploader:
+In the repository, open **Settings → Secrets and variables → Actions → New repository secret**. Add these three secrets separately:
 
-**macOS / Linux**
-```sh
-export GOOGLE_CLIENT_ID="your-client-id"
-export GOOGLE_CLIENT_SECRET="your-client-secret"
-export GOOGLE_REFRESH_TOKEN="your-refresh-token"
-```
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_REFRESH_TOKEN`
 
-**Windows PowerShell**
-```powershell
-$env:GOOGLE_CLIENT_ID="your-client-id"
-$env:GOOGLE_CLIENT_SECRET="your-client-secret"
-$env:GOOGLE_REFRESH_TOKEN="your-refresh-token"
-```
+Paste each value directly into its matching GitHub Secret field. Do not put credentials in workflow inputs, source files, commits, issues or chat messages.
 
-Do not replace placeholders in a tracked file. Use your own secure local secret store where possible.
+## Run a private upload from GitHub
 
-## Upload a reviewed video
+1. Open the repository's **Actions** tab.
+2. Select **GeoVerse YouTube private upload**.
+3. Select **Run workflow**.
+4. Enter the source successful CI run ID and its media artifact name.
+5. Enter the exact MP4 path inside that artifact, plus the reviewed title, description and tags.
+6. Start the workflow. It downloads the selected artifact and uploads the video with privacy fixed to **private**.
+7. Check the workflow result and then verify the video in YouTube Studio.
 
-From the repository root, with Node.js 24+:
+The workflow requires the three repository secrets above. It cannot upload until Google OAuth is configured.
 
-**Private test upload (recommended first)**
-```sh
-node scripts/youtube-upload.mjs --file "./path/to/GeoVerse-video.mp4" --title "Your reviewed title" --description "Your reviewed description" --privacy private --category 27 --tags "geography,GIS,maps"
-```
+## Current media-generation limitation
 
-**Unlisted upload**
-```sh
-node scripts/youtube-upload.mjs --file "./path/to/GeoVerse-video.mp4" --title "Your reviewed title" --description "Your reviewed description" --privacy unlisted --category 27 --tags "geography,GIS,maps"
-```
+The current CI media artifact is an offline synthetic demo used to test rendering and export. It is not automatically a finished, researched GeoVerse episode. Do not upload that test artifact as a real channel episode. A real episode still needs its research, script, narration, visuals, final review and render before upload.
 
-The script prints the video ID and URL after YouTube accepts the upload. It uses resumable upload and does not publish publicly.
+## Repository uploader
 
-## GeoVerse production flow
-
-1. Create an English episode in the Studio or CLI (Shorts: vertical 9:16; long-form: horizontal 16:9).
-2. Review and approve the research, script, narration, visuals and preview.
-3. Render the MP4 and inspect it with the project's media audit.
-4. Prepare and review the generated `.youtube.txt` metadata and thumbnail.
-5. Run the uploader with `--privacy private` for the first test.
-6. Verify the upload in YouTube Studio before changing any privacy setting manually.
-
-## Current limitation
-
-The repository's production pipeline does not yet automatically authenticate to YouTube or upload after rendering. This uploader is a separate, explicit local step. Google OAuth credentials and a first private test upload are still required before the channel connection can be considered verified. No public upload is performed automatically.
+The standalone uploader is in `scripts/youtube-upload.mjs`. The GitHub Actions workflow calls it with `--privacy private`; the workflow does not offer a public publishing option.
