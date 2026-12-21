@@ -1,0 +1,16 @@
+topic,format,pillar,viewer_question,visual_hook,source_starting_points,status
+"Why do some borders look perfectly straight?",short,map_stories,"Why are some country borders ruler-straight?","Animated world map comparing geometric and natural borders","Natural Earth; national boundary datasets",hypothesis
+"How Kabul grew across the valley",long,map_stories,"How has Kabul's urban footprint changed?","Satellite image time series and city growth map","Landsat; Sentinel-2; OpenStreetMap",hypothesis
+"What satellites can see that our eyes cannot",short,earth_from_above,"What information is hidden in satellite bands?","True-colour vs false-colour image comparison","NASA Earth Observatory; USGS Landsat",hypothesis
+"The world's changing coastlines",long,earth_from_above,"Where are coastlines changing and why?","Coastline time series with scale and uncertainty","NASA; USGS; peer-reviewed coastal studies",hypothesis
+"What is a map projection and why does it distort the Earth?",short,gis_explained,"Why does Greenland look so large on some maps?","Globe-to-map projection animation","QGIS documentation; Natural Earth",hypothesis
+"Build a clean thematic map in QGIS",long,gis_explained,"How do you turn raw data into a readable map?","Raw layer to finished cartographic layout","QGIS documentation; licensed sample data",hypothesis
+"Why do deserts look different from space?",short,earth_from_above,"What patterns reveal dryland processes?","Satellite image with annotated landforms","NASA Earth Observatory; USGS",hypothesis
+"The geography of the world's highest cities",long,map_stories,"Which major cities sit at extreme elevations?","Elevation map and city comparison chart","SRTM; Copernicus DEM; official city data",hypothesis
+"How GPS knows where you are",short,gis_explained,"How can satellites estimate a phone's position?","Simple animated trilateration diagram","ESA Navipedia; GPS.gov",hypothesis
+"The hidden shape of river basins",long,gis_explained,"How does terrain determine where water flows?","DEM hillshade, flow direction and watershed animation","HydroSHEDS; Copernicus DEM; QGIS",hypothesis
+"Why do earthquakes cluster along narrow belts?",short,earth_science,"Why are earthquakes concentrated in certain regions?","Global seismicity map with plate boundaries","USGS Earthquake Hazards Program; Smithsonian GVP",hypothesis
+"One mountain, many climate zones",long,earth_science,"How can climate change over a short vertical distance?","Elevation profile with temperature/ecosystem zones","NASA; WorldClim (check licence); scientific literature",hypothesis
+"How map scale changes what you can see",short,gis_explained,"Why do details disappear when you zoom out?","Same area at three map scales","QGIS documentation; Natural Earth",hypothesis
+"The fastest way to understand a country's shape",short,map_stories,"What does a country's shape reveal about access and distance?","Map with distance rings and terrain","Natural Earth; OpenStreetMap; official datasets",hypothesis
+"How glaciers are measured from space",long,earth_from_above,"How do scientists track glacier change?","Before/after satellite imagery and area measurements","NASA Earth Observatory; USGS; GLIMS",hypothesis
