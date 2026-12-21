@@ -18,6 +18,13 @@ Topics: Mixed geography / GIS / maps / Earth observation / documentary explainer
 
 ## Publishing and Security Notes
 
-- **Direct YouTube publishing** requires a separate **YouTube Data API v3 OAuth integration**; this repository does not automate direct publishing.
+- **Private YouTube upload** is automated through .github/workflows/youtube-upload.yml and scripts/youtube-upload.mjs. It requires YouTube Data API v3 OAuth secrets in GitHub Actions. The workflow intentionally does not publish publicly.
 - **Secrets must never be committed** to the repository. Use environment variables or a secrets manager; add sensitive files to `.gitignore`.
 - **The Studio should remain localhost-only.** Do not expose the Studio to external networks in production or development setups.
+
+
+## Audience intelligence
+- Import video-level YouTube Studio exports into data/youtube-analytics.csv.
+- Run python3 scripts/audience_insights.py or the scheduled GitHub Actions workflow.
+- The report compares CTR, retention, subscriber conversion, engagement and views. It does not invent audience preferences when no data is present.
+- Topic hypotheses are tracked in data/topic-backlog.csv; validate them against actual channel performance.
