@@ -1,0 +1,59 @@
+name: GeoVerse Afghanistan Documentary Preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "video-style-learning/build_afghanistan_preview.py"
+      - "content/longform/afghanistan-borders/**"
+      - ".github/workflows/afghanistan-documentary-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geoverse-afghanistan-preview
+  cancel-in-progress: false
+
+jobs:
+  render-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system tools and Persian fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+          fc-cache -f
+
+      - name: Install MapCast and Python dependencies
+        run: |
+          npm install --global mapcast
+          python -m pip install --upgrade pip
+          python -m pip install requests piper-tts
+
+      - name: Render visual and narration preview
+        run: python video-style-learning/build_afghanistan_preview.py
+
+      - name: Upload preview MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoVerse-Afghanistan-Borders-Preview
+          path: output/afghanistan-borders-preview/GeoVerse-Afghanistan-Borders-Preview.mp4
+          if-no-files-found: error
+          retention-days: 14
