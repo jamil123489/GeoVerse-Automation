@@ -28,7 +28,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: "npm"
+          # No npm cache: this repository installs MapCast globally and has no npm lockfile.
 
       - name: Set up Python
         uses: actions/setup-python@v5
