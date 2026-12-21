@@ -355,3 +355,19 @@ Architecture decisions and planned work are in the [project plan](docs/PROJE_PLA
 ## License
 
 [MIT](LICENSE) © 2026 Ersin KOÇ. Third-party components, generated media and reference assets retain their own terms; see the [Remotion license](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md), your media providers' terms and each asset's source license.
+
+
+---
+
+## GeoVerse channel system
+
+This repository also contains the channel-specific operating system for **GeoVerse (@GeoVerse12)**:
+
+- [Channel growth and editorial system](GEOVERSE_CHANNEL_SYSTEM.md) — content pillars, publishing cadence, production standards and open-source toolchain.
+- [Audience insights workflow](.github/workflows/audience-insights.yml) — scheduled GitHub Actions report from YouTube Studio CSV data.
+- [Analytics import template](data/youtube-analytics.csv) — import video-level performance metrics; no audience preferences are invented before data is supplied.
+- [Topic backlog](data/topic-backlog.csv) — initial testable geography, GIS and Earth-observation ideas.
+- [Private YouTube uploader](.github/workflows/youtube-upload.yml) — OAuth-based upload through GitHub Actions; public publishing is disabled.
+- [YouTube OAuth setup](YOUTUBE_UPLOAD_SETUP.md) — secure GitHub Secrets instructions.
+
+**No paid HeyGen service is used.** The channel system prioritizes QGIS, Blender, Manim Community, FFmpeg and other open-source tools. Some AI-agent and hosted voice/video features in the upstream AI Video Factory still require external services; use the documented zero-paid-service fallback (original script, open data, locally recorded narration and open-source rendering) when no paid keys are configured.
