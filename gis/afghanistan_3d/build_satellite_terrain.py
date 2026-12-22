@@ -56,7 +56,7 @@ def read_dem(path: Path, width: int = 480, height: int = 480):
             1, window=window, out_shape=(height, width),
             resampling=Resampling.bilinear, masked=True
         ).astype("float32")
-        transform = src.window_transform(window)
+        transform = src.window_transform(window) * rasterio.Affine.scale(window.width / width, window.height / height)
         west, south, east, north = rasterio.transform.array_bounds(
             data.shape[0], data.shape[1], transform
         )
