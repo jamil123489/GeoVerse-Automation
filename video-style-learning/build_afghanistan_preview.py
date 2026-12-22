@@ -6,7 +6,7 @@ and selected Wikimedia Commons footage with recorded licenses. This is a
 preview pipeline, not the finished 15-minute documentary.
 """
 from __future__ import annotations
-import json, os, shutil, subprocess, urllib.parse
+import json, os, shutil, subprocess, urllib.parse, time
 from pathlib import Path
 import requests
 
@@ -27,13 +27,37 @@ def run(cmd, **kwargs):
 def download(url: str, dest: Path):
     if dest.exists() and dest.stat().st_size > 100_000:
         return dest
-    r = requests.get(url, timeout=180, headers={"User-Agent":"GeoVerseDocumentary/1.0 (educational video; contact via GitHub repo)"})
-    r.raise_for_status()
-    dest.write_bytes(r.content)
-    if dest.stat().st_size < 10_000:
-        raise RuntimeError(f"Downloaded file looks too small: {dest}")
-    return dest
-
+    headers = {
+        "User-Agent": "GeoVerseDocumentary/1.1 (educational video; https://github.com/jamil123489/GeoVerse-Automation)",
+        "Accept": "*/*",
+    }
+    last_error = None
+    for attempt in range(1, 7):
+        try:
+            r = requests.get(url, timeout=180, headers=headers)
+            if r.status_code == 429 or r.status_code >= 500:
+                retry_after = r.headers.get("Retry-After")
+                delay = min(int(retry_after), 120) if retry_after and retry_after.isdigit() else min(15 * attempt, 90)
+                print(f"Media host returned HTTP {r.status_code}; retry {attempt}/6 after {delay}s: {url}", flush=True)
+                last_error = requests.HTTPError(f"HTTP {r.status_code} while downloading {url}")
+                if attempt < 6:
+                    time.sleep(delay)
+                    continue
+            r.raise_for_status()
+            data = r.content
+            if len(data) < 10_000:
+                raise RuntimeError(f"Downloaded file looks too small: {url} ({len(data)} bytes)")
+            dest.write_bytes(data)
+            print(f"Downloaded {dest.name}: {len(data):,} bytes", flush=True)
+            return dest
+        except (requests.RequestException, RuntimeError) as exc:
+            last_error = exc
+            if attempt == 6:
+                break
+            delay = min(10 * attempt, 60)
+            print(f"Download attempt {attempt}/6 failed ({exc}); retrying in {delay}s", flush=True)
+            time.sleep(delay)
+    raise RuntimeError(f"Could not download {url} after 6 attempts: {last_error}") from last_error
 def loc_map(item_id: str, dest: Path):
     """Download the best usable image rendition from a Library of Congress item.
 
