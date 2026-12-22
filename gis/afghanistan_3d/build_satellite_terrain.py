@@ -46,28 +46,30 @@ def fetch_imagery(path: Path) -> None:
     Image.open(path).verify()
 
 def read_dem(path: Path, width: int = 480, height: int = 480):
+    from rasterio.transform import from_bounds
     with rasterio.open(path) as src:
         bounds = transform_bounds("EPSG:4326", src.crs, WEST, SOUTH, EAST, NORTH, densify_pts=21)
         window = rasterio.windows.from_bounds(*bounds, transform=src.transform)
         window = window.intersection(rasterio.windows.Window(0, 0, src.width, src.height))
         if window.width <= 0 or window.height <= 0:
             raise RuntimeError("DEM does not overlap Afghanistan extent.")
-        data = src.read(
-            1, window=window, out_shape=(height, width),
-            resampling=Resampling.bilinear, masked=True
-        ).astype("float32")
-        transform = src.window_transform(window) * rasterio.Affine.scale(window.width / width, window.height / height)
-        west, south, east, north = rasterio.transform.array_bounds(
-            data.shape[0], data.shape[1], transform
-        )
-        crs = src.crs
-    arr = np.asarray(data.filled(np.nan), dtype="float32")
-    valid = np.isfinite(arr)
-    if valid.sum() < arr.size * 0.5:
+        source = src.read(1, window=window, masked=True).filled(np.nan).astype("float32")
+        source_transform = src.window_transform(window)
+        source_crs = src.crs
+        source_nodata = src.nodata
+    target = np.full((height, width), np.nan, dtype="float32")
+    target_transform = from_bounds(WEST, SOUTH, EAST, NORTH, width, height)
+    reproject(
+        source=source, destination=target,
+        src_transform=source_transform, src_crs=source_crs, src_nodata=source_nodata,
+        dst_transform=target_transform, dst_crs="EPSG:4326", dst_nodata=np.nan,
+        resampling=Resampling.bilinear
+    )
+    valid = np.isfinite(target)
+    if valid.sum() < target.size * 0.5:
         raise RuntimeError("DEM contains too many NoData cells in the requested extent.")
-    fill = np.nanmedian(arr)
-    arr = np.where(valid, arr, fill)
-    return arr, (west, east, south, north), crs
+    target = np.where(valid, target, np.nanmedian(target))
+    return target, (WEST, EAST, SOUTH, NORTH), "EPSG:4326"
 
 def main():
     parser = argparse.ArgumentParser()
