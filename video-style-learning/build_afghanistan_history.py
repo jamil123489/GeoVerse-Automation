@@ -20,6 +20,7 @@ ASSETS=OUT/"assets"; OUT.mkdir(parents=True,exist_ok=True); ASSETS.mkdir(exist_o
 VOICE=ROOT/"content"/"longform"/"afghanistan-borders"/"voiceover-history-fa.txt"
 MODEL=ASSETS/"ganji-male.onnx"; CONFIG=ASSETS/"ganji-male.onnx.json"
 GEOJSON=ASSETS/"countries.geojson"
+SATELLITE=ASSETS/"afghanistan-satellite.jpg"
 FONT="/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
 W,H=1920,1080; FPS=25; RENDER_FPS=10
 def fetch(url,path,minsize=1000):
@@ -43,6 +44,18 @@ def main():
     fetch("https://huggingface.co/SadeghK/persian-text-to-speech/resolve/b39b34cd4fda314473ff8cd1ba8a4434a6d8f5b3/farsi/ganji/epoch%3D5719-step%3D2609600-ganji.onnx.json",CONFIG,1000)
     fetch("https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson",GEOJSON,100_000)
     world=json.loads(GEOJSON.read_text(encoding="utf-8"))
+    # Esri World Imagery satellite basemap; attribution is burned into the video.
+    satellite_ok=False
+    if not SATELLITE.exists() or SATELLITE.stat().st_size<100_000:
+      try:
+        url=("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export"
+             "?bbox=42,22,80,43&bboxSR=4326&imageSR=4326&size=1920,1080"
+             "&format=jpg&f=image")
+        rr=requests.get(url,timeout=180); rr.raise_for_status()
+        if len(rr.content)>100_000: SATELLITE.write_bytes(rr.content)
+      except Exception as exc:
+        print("SATELLITE_BASEMAP_UNAVAILABLE; using shaded relief fallback:",exc,flush=True)
+    satellite_ok=SATELLITE.exists() and SATELLITE.stat().st_size>100_000
     keep={"Afghanistan","Iran","Pakistan","India","China","Tajikistan","Uzbekistan","Turkmenistan"}
     features=[f for f in world["features"] if f["properties"].get("name") in keep]
     countries={f["properties"]["name"]:shape(f["geometry"]) for f in features}
@@ -73,18 +86,24 @@ def main():
     gold="#e9b75e"; teal="#67c9bd"; red="#df866f"; muted="#9fb1bf"
     fig=plt.figure(figsize=(W/100,H/100),dpi=100,facecolor=bg)
     ax=fig.add_axes([.055,.10,.89,.82]); ax.set_facecolor(sea)
+    if satellite_ok:
+      import matplotlib.image as mpimg
+      sat=mpimg.imread(SATELLITE)
+      ax.imshow(sat,extent=(42,80,22,43),origin="upper",aspect="auto",zorder=0)
+    else:
+      ax.set_facecolor(sea)
     # Persian font rendering; if shaping libs are absent, font still renders Arabic glyphs.
     fp=None
     ax.set_xlim(42,80); ax.set_ylim(22,43); ax.set_aspect("equal")
-    # Country outlines, muted and consistent.
+    # Country outlines, subdued so the satellite imagery remains the visual background.
     for name,g in countries.items():
-        geom_patch(ax,g,land,"#71828a",.9,.8,z=1)
+        geom_patch(ax,g,"none","#c6d0d4",.72,1.0,z=1)
         rp=g.representative_point()
         labels={"Afghanistan":"AFGHANISTAN","Iran":"IRAN","Pakistan":"PAKISTAN","India":"INDIA","China":"CHINA","Tajikistan":"TAJIKISTAN","Uzbekistan":"UZBEKISTAN","Turkmenistan":"TURKMENISTAN"}
         ax.text(rp.x,rp.y,labels[name],color="#b6c4ca",fontsize=10,
                 ha="center",va="center",zorder=2)
-    # Current Afghanistan boundary is the fixed reference layer.
-    geom_patch(ax,afghan,"none",teal,1,2.4,z=6)
+    # Do not show the modern national outline during earlier historical chapters.
+    # It appears only in the 1919–today chapters as a clearly separate reference.
     ax.set_xticks(range(42,81,4)); ax.set_yticks(range(22,44,3))
     ax.grid(color="#5b7a89",alpha=.22,linestyle=(0,(2,5)),linewidth=.65)
     ax.tick_params(colors=muted,labelsize=8)
@@ -136,11 +155,13 @@ def main():
                     edgecolor=gold,alpha=alpha if lw<2 else 0,
                     linewidth=lw,linestyle="-",zorder=4)
                 ax.add_patch(patch); dynamic_artists.append(patch)
-          # National boundary remains a crisp, independent reference layer.
-          for g in ([afghan] if afghan.geom_type=="Polygon" else afghan.geoms):
-            p=MplPolygon(list(g.exterior.coords),closed=True,fill=False,
-                         edgecolor=teal,linewidth=2.2,zorder=7)
-            ax.add_patch(p); dynamic_artists.append(p)
+          # The modern Afghanistan boundary is intentionally withheld until 1921.
+          # Earlier chapters show only the dated historical extent being transformed.
+          if year>=1921:
+            for g in ([afghan] if afghan.geom_type=="Polygon" else afghan.geoms):
+              p=MplPolygon(list(g.exterior.coords),closed=True,fill=False,
+                           edgecolor=teal,linewidth=2.4,zorder=7)
+              ax.add_patch(p); dynamic_artists.append(p)
           # Animate key boundary features only from their historical period onward.
           if year>=1873:
             ln,=ax.plot(*zip(*amu),color=teal,linewidth=2.2,
@@ -167,7 +188,12 @@ def main():
           # Era chip and legend: distinguish historic influence from modern borders.
           fig.text(.945,.885,str(year),color=gold,fontsize=27,weight="bold",ha="right")
           fig.text(.945,.845,"APPROX. HISTORICAL EXTENT",color=gold,fontsize=10,ha="right")
-          fig.text(.945,.815,"MODERN AFGHANISTAN BORDER",color=teal,fontsize=10,ha="right")
+          if year>=1921:
+            fig.text(.945,.815,"MODERN AFGHANISTAN BORDER",color=teal,fontsize=10,ha="right")
+          else:
+            fig.text(.945,.815,"HISTORICAL FRONTIER IN TRANSITION",color=gold,fontsize=10,ha="right")
+          fig.text(.50,.055,"IMAGERY: ESRI, MAXAR, EARTHSTAR GEOGRAPHICS & CONTRIBUTORS",
+                   color="#f0eee8",fontsize=7,ha="center",alpha=.85)
           # Timeline progression and chapter ticks.
           fig.patches.clear()
           fig.patches.extend([
