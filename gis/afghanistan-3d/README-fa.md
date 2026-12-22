@@ -12,7 +12,7 @@
 4. Python packages: rasterio, numpy, Pillow, matplotlib.
 5. اجرا:
 ```bash
-python gis/afghanistan-3d/build_satellite_terrain.py --dem /path/to/afghanistan-dem.tif
+python gis/afghanistan_3d/build_satellite_terrain.py --dem /path/to/afghanistan-dem.tif
 ```
 خروجی‌ها در `output/afghanistan-3d/`:
 - `afghanistan-2d-satellite.png`

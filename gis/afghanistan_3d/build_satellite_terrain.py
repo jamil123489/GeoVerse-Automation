@@ -90,8 +90,9 @@ def main():
     west, east, south, north = extent
 
     # 2D satellite map with DEM-derived hillshade as a restrained overlay.
-    dx = (east - west) / elevation.shape[1]
-    dy = (north - south) / elevation.shape[0]
+    mid_lat = (south + north) / 2.0
+    dx = 111320.0 * np.cos(np.deg2rad(mid_lat)) * (east - west) / elevation.shape[1]
+    dy = 110574.0 * (north - south) / elevation.shape[0]
     hill = LightSource(azdeg=315, altdeg=42).hillshade(elevation, vert_exag=1.0, dx=dx, dy=dy)
     fig, ax = plt.subplots(figsize=(16, 10), dpi=150)
     ax.imshow(satellite, extent=(WEST, EAST, SOUTH, NORTH), origin="upper")
