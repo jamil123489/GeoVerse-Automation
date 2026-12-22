@@ -22,7 +22,7 @@ ASSETS=OUT/"assets"; OUT.mkdir(parents=True,exist_ok=True); ASSETS.mkdir(exist_o
 VOICE=ROOT/"content"/"longform"/"afghanistan-borders"/"voiceover-history-fa.txt"
 MODEL=ASSETS/"ganji-male.onnx"; CONFIG=ASSETS/"ganji-male.onnx.json"
 GEOJSON=ASSETS/"countries.geojson"
-FONT="/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf"
+FONT="/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
 W,H=1920,1080; FPS=25
 def fetch(url,path,minsize=1000):
     if path.exists() and path.stat().st_size>minsize: return
