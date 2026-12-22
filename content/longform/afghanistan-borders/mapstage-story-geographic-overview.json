@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "id": "geoverse-afghanistan-geographic-stage",
+  "duration": 36,
+  "fps": 25,
+  "preset": "parchment",
+  "sites": [
+    {
+      "id": "kabul",
+      "name": "Kabul",
+      "lngLat": [
+        69.2075,
+        34.5553
+      ],
+      "tier": "capital",
+      "confidence": "A",
+      "source": "Modern reference coordinate; verify against selected gazetteer."
+    },
+    {
+      "id": "kandahar",
+      "name": "Kandahar",
+      "lngLat": [
+        65.7101,
+        31.6289
+      ],
+      "tier": "large",
+      "confidence": "A",
+      "source": "Modern reference coordinate; verify against selected gazetteer."
+    },
+    {
+      "id": "herat",
+      "name": "Herat",
+      "lngLat": [
+        62.204,
+        34.3529
+      ],
+      "tier": "large",
+      "confidence": "A",
+      "source": "Modern reference coordinate; verify against selected gazetteer."
+    },
+    {
+      "id": "mazar",
+      "name": "Mazar-i-Sharif",
+      "lngLat": [
+        67.1109,
+        36.709
+      ],
+      "tier": "large",
+      "confidence": "A",
+      "source": "Modern reference coordinate; verify against selected gazetteer."
+    },
+    {
+      "id": "wakhan",
+      "name": "Wakhan Corridor",
+      "lngLat": [
+        72.9,
+        37.1
+      ],
+      "tier": "pass",
+      "approx": true,
+      "confidence": "C",
+      "source": "Approximate locator for regional establishing shot; not a boundary vertex."
+    }
+  ],
+  "routes": [
+    {
+      "id": "afg-overview",
+      "side": "neutral",
+      "role": "primary",
+      "via": [
+        "herat",
+        "kabul",
+        "mazar",
+        "wakhan"
+      ],
+      "curve": "auto",
+      "draw": [
+        4,
+        25
+      ],
+      "hold": 3,
+      "ghost": true,
+      "width": 3,
+      "label": {
+        "text": "AFGHANISTAN | GEOGRAPHIC OVERVIEW",
+        "mode": "visible"
+      },
+      "confidence": "C"
+    }
+  ],
+  "beats": [
+    {
+      "t": 0,
+      "active": [],
+      "dim": []
+    },
+    {
+      "t": 4,
+      "active": [
+        "afg-overview"
+      ],
+      "dim": []
+    },
+    {
+      "t": 12,
+      "active": [
+        "afg-overview"
+      ],
+      "dim": []
+    },
+    {
+      "t": 20,
+      "active": [
+        "afg-overview"
+      ],
+      "dim": []
+    },
+    {
+      "t": 28,
+      "active": [
+        "afg-overview"
+      ],
+      "dim": []
+    }
+  ],
+  "shots": [
+    {
+      "t": 0,
+      "center": [
+        66,
+        34
+      ],
+      "zoom": 3,
+      "pitch": 55,
+      "bearing": -18,
+      "move": 6
+    },
+    {
+      "t": 8,
+      "fit": [
+        "herat",
+        "kabul"
+      ],
+      "pitch": 62,
+      "move": 5
+    },
+    {
+      "t": 16,
+      "fit": [
+        "kabul",
+        "kandahar"
+      ],
+      "pitch": 64,
+      "move": 5
+    },
+    {
+      "t": 24,
+      "fit": [
+        "mazar",
+        "wakhan"
+      ],
+      "pitch": 66,
+      "move": 5
+    },
+    {
+      "t": 31,
+      "center": [
+        66,
+        34
+      ],
+      "zoom": 3.4,
+      "pitch": 58,
+      "bearing": 12,
+      "move": 4
+    }
+  ],
+  "cards": [
+    {
+      "t0": 0,
+      "t1": 4,
+      "kind": "stamp",
+      "text": "AFGHANISTAN",
+      "sub": "A GEOGRAPHIC AND HISTORICAL ATLAS",
+      "source": "GeoVerse"
+    },
+    {
+      "t0": 8,
+      "t1": 12,
+      "kind": "name",
+      "text": "KABUL",
+      "sub": "CENTRAL HIGHLANDS"
+    },
+    {
+      "t0": 16,
+      "t1": 20,
+      "kind": "name",
+      "text": "KANDAHAR",
+      "sub": "SOUTHERN AFGHANISTAN"
+    },
+    {
+      "t0": 24,
+      "t1": 28,
+      "kind": "name",
+      "text": "WAKHAN",
+      "sub": "HIGH MOUNTAIN CORRIDOR"
+    }
+  ],
+  "look": {
+    "basemap": "paper",
+    "terrain": 1.5
+  },
+  "compliance": {
+    "profile": "GeoVerse historical documentary; source and uncertainty labels required."
+  }
+}
