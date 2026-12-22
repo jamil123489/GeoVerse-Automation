@@ -13,8 +13,6 @@ from matplotlib.patches import Polygon as MplPolygon
 from shapely.geometry import shape, Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 from matplotlib.font_manager import FontProperties
-import arabic_reshaper
-from bidi.algorithm import get_display
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"output"/"afghanistan-history"
@@ -31,8 +29,6 @@ def fetch(url,path,minsize=1000):
     path.write_bytes(r.content)
 def run(cmd,**kw):
     print("+"," ".join(map(str,cmd)),flush=True); subprocess.run(list(map(str,cmd)),check=True,**kw)
-def fa(text):
-    return get_display(arabic_reshaper.reshape(text))
 def geom_patch(ax,geom,face,edge,alpha=.5,lw=1.5,ls="-",z=3):
     geoms=list(geom.geoms) if hasattr(geom,"geoms") else [geom]
     for g in geoms:
@@ -60,17 +56,17 @@ def main():
     empire_max=unary_union([core,west,east,south,north])
     # Deliberately approximate visual zones of contraction and later state consolidation.
     stages=[
-      (1747,"۱۷۴۷ | بنیان دولت درانی",core,"قندهار؛ هسته نخستین دولت"),
-      (1760,"دهه ۱۷۶۰ | گسترش درانی",empire_max,"گستره امپراتوری؛ قلمرو و نفوذ تقریبی"),
-      (1772,"۱۷۷۲ به بعد | آغاز کاهش کنترل",unary_union([core,west,east]),"پس از درگذشت احمدشاه؛ کاهش تدریجی کنترل"),
-      (1826,"۱۸۲۶ | حکومت دوست‌محمدخان",core,"تمرکز قدرت در کابل و مناطق پیرامونی"),
-      (1857,"۱۸۵۷ | هرات و مرز غربی",unary_union([core,west]),"پیمان پاریس؛ پایان ادعای ایران بر هرات"),
-      (1873,"۱۸۷۲–۱۸۷۳ | مرز شمالی",unary_union([core,west,north]),"توافق روسیه و بریتانیا؛ آمودریا"),
-      (1885,"۱۸۸۵ | بحران پنج‌ده",unary_union([core,west,north]),"پیشروی روسیه و مذاکرات مرزی"),
-      (1893,"۱۸۹۳ | توافق دیورند",unary_union([core,west,north]),"توافق مرزی با هند بریتانوی؛ موضوع مناقشه‌برانگیز"),
-      (1895,"۱۸۹۵ | پامیر و واخان",unary_union([core,west,north]),"تعیین بخش شرقی مرز شمالی"),
-      (1921,"۱۹۱۹–۱۹۲۱ | استقلال و پیمان",afghan,"استقلال سیاست خارجی و تأیید چارچوب مرزی"),
-      (1935,"۱۹۳۵ تا امروز | تثبیت مرز غربی",afghan,"نقشه امروزی؛ مرزها با همسایگان"),
+      (1747,"1747 | FOUNDATION OF THE DURRANI STATE",core,"KANDAHAR • THE FIRST POLITICAL CORE"),
+      (1760,"1760s | DURRANI EXPANSION",empire_max,"APPROXIMATE IMPERIAL REACH AND SPHERES OF INFLUENCE"),
+      (1772,"AFTER 1772 | DECLINING IMPERIAL CONTROL",unary_union([core,west,east]),"AFTER AHMAD SHAH • GRADUAL LOSS OF CONTROL"),
+      (1826,"1826 | DOST MOHAMMAD KHAN",core,"POWER CONSOLIDATES AROUND KABUL"),
+      (1857,"1857 | HERAT AND THE WESTERN FRONTIER",unary_union([core,west]),"TREATY OF PARIS • QAJAR CLAIM TO HERAT ENDS"),
+      (1873,"1872–1873 | THE NORTHERN FRONTIER",unary_union([core,west,north]),"ANGLO-RUSSIAN UNDERSTANDING • AMU DARYA"),
+      (1885,"1885 | THE PANJDEH CRISIS",unary_union([core,west,north]),"RUSSIAN ADVANCE • FRONTIER NEGOTIATIONS"),
+      (1893,"1893 | THE DURAND AGREEMENT",unary_union([core,west,north]),"AGREEMENT WITH BRITISH INDIA • DISPUTED LEGACY"),
+      (1895,"1895 | THE PAMIRS AND WAKHAN",unary_union([core,west,north]),"DELIMITATION OF THE EASTERN NORTHERN FRONTIER"),
+      (1921,"1919–1921 | INDEPENDENCE AND TREATIES",afghan,"FOREIGN-POLICY INDEPENDENCE • FRONTIER FRAMEWORK"),
+      (1935,"1935–TODAY | MODERN STATE BOUNDARIES",afghan,"CONTEMPORARY AFGHANISTAN • NEIGHBOURING STATES"),
     ]
     # Plot regional geography in lon/lat; border geometry from Natural Earth.
     bg="#101d2c"; sea="#142a3a"; land="#263e42"; cream="#f3ead8"
@@ -78,23 +74,23 @@ def main():
     fig=plt.figure(figsize=(W/100,H/100),dpi=100,facecolor=bg)
     ax=fig.add_axes([.055,.10,.89,.82]); ax.set_facecolor(sea)
     # Persian font rendering; if shaping libs are absent, font still renders Arabic glyphs.
-    fp=FontProperties(fname=FONT) if Path(FONT).exists() else None
+    fp=None
     ax.set_xlim(42,80); ax.set_ylim(22,43); ax.set_aspect("equal")
     # Country outlines, muted and consistent.
     for name,g in countries.items():
         geom_patch(ax,g,land,"#71828a",.9,.8,z=1)
         rp=g.representative_point()
-        labels={"Afghanistan":"افغانستان","Iran":"ایران","Pakistan":"پاکستان","India":"هند","China":"چین","Tajikistan":"تاجیکستان","Uzbekistan":"ازبکستان","Turkmenistan":"ترکمنستان"}
-        ax.text(rp.x,rp.y,fa(labels[name]),color="#b6c4ca",fontsize=10,
-                ha="center",va="center",fontproperties=fp,zorder=2)
+        labels={"Afghanistan":"AFGHANISTAN","Iran":"IRAN","Pakistan":"PAKISTAN","India":"INDIA","China":"CHINA","Tajikistan":"TAJIKISTAN","Uzbekistan":"UZBEKISTAN","Turkmenistan":"TURKMENISTAN"}
+        ax.text(rp.x,rp.y,labels[name],color="#b6c4ca",fontsize=10,
+                ha="center",va="center",zorder=2)
     # Current Afghanistan boundary is the fixed reference layer.
     geom_patch(ax,afghan,"none",teal,1,2.4,z=6)
     ax.set_xticks(range(42,81,4)); ax.set_yticks(range(22,44,3))
     ax.grid(color="#5b7a89",alpha=.22,linestyle=(0,(2,5)),linewidth=.65)
     ax.tick_params(colors=muted,labelsize=8)
     for s in ax.spines.values(): s.set_color("#526b7a")
-    ax.set_xlabel(fa("LONGITUDE  /  طول جغرافیایی"),color=muted,fontsize=9)
-    ax.set_ylabel(fa("LATITUDE  /  عرض جغرافیایی"),color=muted,fontsize=9)
+    ax.set_xlabel("LONGITUDE",color=muted,fontsize=9)
+    ax.set_ylabel("LATITUDE",color=muted,fontsize=9)
     # A schematic Durand trace is deliberately labeled approximate.
     durand=[(71.1,34.0),(71.5,33.0),(70.8,32.0),(70.2,31.0),(69.8,30.0),(69.5,29.0),(69.2,28.0),(68.5,27.0),(67.5,26.5)]
     # Amu Darya approximate river/boundary segment.
@@ -162,18 +158,18 @@ def main():
             dynamic_artists.append(sc)
           # Replace minimal header with a cinematic chapter panel and progress marker.
           for txt in list(fig.texts): txt.remove()
-          fig.text(.055,.955,"GEOVERSE  /  ATLAS OF AFGHANISTAN",color=gold,
+          fig.text(.055,.955,"GEOVERSE  /  AFGHANISTAN ATLAS",color=gold,
                    fontsize=13,weight="bold")
           fig.text(.945,.955,"HISTORY  •  GIS  •  CARTOGRAPHY",color=muted,
                    fontsize=10,ha="right")
-          fig.text(.055,.885,fa(title),color=cream,fontsize=25,weight="bold",
-                   fontproperties=fp)
-          fig.text(.055,.845,fa(subtitle),color="#d6c9aa",fontsize=13,
-                   fontproperties=fp)
+          fig.text(.055,.885,title,color=cream,fontsize=25,weight="bold",alpha=min(1,t*3),
+                   y=.885+.018*(1-min(1,t*3)))
+          fig.text(.055,.845,subtitle,color="#d6c9aa",fontsize=13,alpha=min(1,t*3),
+                   y=.845+.012*(1-min(1,t*3)))
           # Era chip and legend: distinguish historic influence from modern borders.
           fig.text(.945,.885,str(year),color=gold,fontsize=27,weight="bold",ha="right")
-          fig.text(.945,.845,fa("قلمرو تاریخی تقریبی"),color=gold,fontsize=10,ha="right",fontproperties=fp)
-          fig.text(.945,.815,fa("مرز امروزی افغانستان"),color=teal,fontsize=10,ha="right",fontproperties=fp)
+          fig.text(.945,.845,"APPROX. HISTORICAL EXTENT",color=gold,fontsize=10,ha="right")
+          fig.text(.945,.815,"MODERN AFGHANISTAN BORDER",color=teal,fontsize=10,ha="right")
           # Timeline progression and chapter ticks.
           fig.patches.clear()
           fig.patches.extend([
