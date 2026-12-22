@@ -68,7 +68,11 @@ def read_dem(path: Path, width: int = 480, height: int = 480):
     valid = np.isfinite(target)
     if valid.sum() < target.size * 0.5:
         raise RuntimeError("DEM contains too many NoData cells in the requested extent.")
-    target = np.where(valid, target, np.nanmedian(target))
+    p1, p50, p95, p99 = np.nanpercentile(target, [1, 50, 95, 99])
+    print(f"Afghanistan DEM elevation p1/p50/p95/p99: {p1:.0f}/{p50:.0f}/{p95:.0f}/{p99:.0f} m")
+    if p1 < -500 or p50 < 100 or p95 < 500 or p99 > 8500:
+        raise RuntimeError("DEM elevation sanity check failed; refusing to render a false 3D terrain.")
+    # Keep NoData as NaN: do not fill gaps with the median, which creates false flat plateaus.
     return target, (WEST, EAST, SOUTH, NORTH), "EPSG:4326"
 
 def main():
@@ -93,7 +97,9 @@ def main():
     mid_lat = (south + north) / 2.0
     dx = 111320.0 * np.cos(np.deg2rad(mid_lat)) * (east - west) / elevation.shape[1]
     dy = 110574.0 * (north - south) / elevation.shape[0]
-    hill = LightSource(azdeg=315, altdeg=42).hillshade(elevation, vert_exag=1.0, dx=dx, dy=dy)
+    hill = LightSource(azdeg=315, altdeg=42).hillshade(
+        np.ma.masked_invalid(elevation), vert_exag=1.0, dx=dx, dy=dy
+    )
     fig, ax = plt.subplots(figsize=(16, 10), dpi=150)
     ax.imshow(satellite, extent=(WEST, EAST, SOUTH, NORTH), origin="upper")
     ax.imshow(hill, extent=(west, east, south, north), cmap="gray", alpha=0.20, origin="upper")
@@ -123,7 +129,7 @@ def main():
     yy, xx = np.mgrid[0:elevation.shape[0], 0:elevation.shape[1]]
     x = west + xx * (east-west) / (elevation.shape[1]-1)
     y = north - yy * (north-south) / (elevation.shape[0]-1)
-    z = elevation / 1000.0
+    z = np.ma.masked_invalid(elevation / 1000.0)
     stride = 2
     fig = plt.figure(figsize=(16, 10), dpi=150)
     ax = fig.add_subplot(111, projection="3d")
