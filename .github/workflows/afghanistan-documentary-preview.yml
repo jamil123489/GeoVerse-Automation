@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "video-style-learning/build_afghanistan_preview.py"\n      - "video-style-learning/render_gis_scene.py"
+      - "video-style-learning/build_afghanistan_preview.py"
+      - "video-style-learning/render_gis_scene.py"
       - "content/longform/afghanistan-borders/**"
       - ".github/workflows/afghanistan-documentary-preview.yml"
   workflow_dispatch:
@@ -14,7 +15,7 @@ permissions:
 
 concurrency:
   group: geoverse-afghanistan-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   render-preview:
@@ -24,28 +25,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache media, Python and npm downloads
-        uses: actions/cache@v4
-        with:
-          path: |
-            output/afghanistan-borders-preview/maps
-            output/afghanistan-borders-preview/assets
-            ~/.cache/pip
-            ~/.npm
-          key: geoverse-media-v2-${{ runner.os }}
-          restore-keys: |
-            geoverse-media-v2-${{ runner.os }}-
-
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          # No npm cache: this repository installs MapCast globally and has no npm lockfile.
+          cache: npm
+          cache-dependency-path: video-style-learning/package-lock.json
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: video-style-learning/requirements.txt
+
+      - name: Cache media assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/afghanistan-borders-preview/maps
+            output/afghanistan-borders-preview/assets
+          key: geoverse-media-v3-${{ runner.os }}-${{ hashFiles('content/longform/afghanistan-borders/**') }}
+          restore-keys: |
+            geoverse-media-v3-${{ runner.os }}-
 
       - name: Install system tools and Persian fonts
         run: |
