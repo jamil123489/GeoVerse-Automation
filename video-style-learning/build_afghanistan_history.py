@@ -99,7 +99,7 @@ def main():
     if not audio.exists() or audio.stat().st_size<100_000:
       run(["piper","--model",str(MODEL),"--config",str(CONFIG),"--output_file",str(audio)], input=VOICE.read_text(encoding="utf-8"),text=True,encoding="utf-8")
     audio_seconds=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)],text=True).strip())
-    total=len(stages); frames_per=max(220,math.ceil((audio_seconds+5)/total*FPS))
+    total=len(stages); frames_per=max(88,math.ceil((audio_seconds+5)/total*RENDER_FPS))
     print(f"NARRATION_SECONDS={audio_seconds:.1f}; FRAMES_PER_STAGE={frames_per}",flush=True)
     video=OUT/"maps-animation.mp4"
     writer=FFMpegWriter(fps=RENDER_FPS,codec="libx264",bitrate=6500,extra_args=["-pix_fmt","yuv420p"])
