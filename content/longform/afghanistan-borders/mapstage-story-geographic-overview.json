@@ -13,8 +13,8 @@
         34.5553
       ],
       "tier": "capital",
-      "confidence": "A",
-      "source": "Modern reference coordinate; verify against selected gazetteer."
+      "confidence": "B",
+      "source": "Modern city-center reference coordinate; verify with gazetteer before final release."
     },
     {
       "id": "kandahar",
@@ -24,8 +24,8 @@
         31.6289
       ],
       "tier": "large",
-      "confidence": "A",
-      "source": "Modern reference coordinate; verify against selected gazetteer."
+      "confidence": "B",
+      "source": "Modern city-center reference coordinate; verify with gazetteer before final release."
     },
     {
       "id": "herat",
@@ -35,8 +35,8 @@
         34.3529
       ],
       "tier": "large",
-      "confidence": "A",
-      "source": "Modern reference coordinate; verify against selected gazetteer."
+      "confidence": "B",
+      "source": "Modern city-center reference coordinate; verify with gazetteer before final release."
     },
     {
       "id": "mazar",
@@ -46,8 +46,8 @@
         36.709
       ],
       "tier": "large",
-      "confidence": "A",
-      "source": "Modern reference coordinate; verify against selected gazetteer."
+      "confidence": "B",
+      "source": "Modern city-center reference coordinate; verify with gazetteer before final release."
     },
     {
       "id": "wakhan",
@@ -62,67 +62,8 @@
       "source": "Approximate locator for regional establishing shot; not a boundary vertex."
     }
   ],
-  "routes": [
-    {
-      "id": "afg-overview",
-      "side": "neutral",
-      "role": "primary",
-      "via": [
-        "herat",
-        "kabul",
-        "mazar",
-        "wakhan"
-      ],
-      "curve": "auto",
-      "draw": [
-        4,
-        25
-      ],
-      "hold": 3,
-      "ghost": true,
-      "width": 3,
-      "label": {
-        "text": "AFGHANISTAN | GEOGRAPHIC OVERVIEW",
-        "mode": "visible"
-      },
-      "confidence": "C"
-    }
-  ],
-  "beats": [
-    {
-      "t": 0,
-      "active": [],
-      "dim": []
-    },
-    {
-      "t": 4,
-      "active": [
-        "afg-overview"
-      ],
-      "dim": []
-    },
-    {
-      "t": 12,
-      "active": [
-        "afg-overview"
-      ],
-      "dim": []
-    },
-    {
-      "t": 20,
-      "active": [
-        "afg-overview"
-      ],
-      "dim": []
-    },
-    {
-      "t": 28,
-      "active": [
-        "afg-overview"
-      ],
-      "dim": []
-    }
-  ],
+  "routes": [],
+  "beats": [],
   "shots": [
     {
       "t": 0,
