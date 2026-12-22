@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
     paths:
+      - ".gitmodules"
+      - "tools/MapStage"
+      - "tools/BorderDrift"
+      - "gis/qgis/**"
+      - "content/longform/afghanistan-borders/**"
+      - "docs/MULTI-ENGINE-INTEGRATION-fa.md"
       - "video-style-learning/build_afghanistan_history.py"
       - "content/longform/afghanistan-borders/voiceover-history-fa.txt"
       - ".github/workflows/afghanistan-history-documentary.yml"
@@ -48,6 +54,10 @@ jobs:
           npm ci
           npm run typecheck
           npm run build
+      - name: Verify MapStage runtime and GeoVerse GIS script
+        run: |
+          node tools/MapStage/mapstage/tuner/verify.mjs
+          python -m py_compile gis/qgis/geoverse_qgis_pipeline.py
       - name: Install system dependencies
         run: |
           sudo apt-get update
