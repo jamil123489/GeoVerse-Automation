@@ -28,13 +28,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install numpy matplotlib pillow rasterio boto3
-      - name: Download Copernicus DEM GLO-90 tiles and build national mosaic
+      - name: Download and validate Copernicus DEM GLO-90 tiles
         run: |
           python - <<'PY'
           from pathlib import Path
           import boto3
           from botocore import UNSIGNED
           from botocore.config import Config
+          import numpy as np
           import rasterio
           from rasterio.merge import merge
 
@@ -43,42 +44,54 @@ jobs:
                                 config=Config(signature_version=UNSIGNED))
           root = Path("data/copernicus-glo90")
           root.mkdir(parents=True, exist_ok=True)
-          paths = []
-          missing = []
+          paths, missing, rejected = [], [], []
+
+          # GLO-90 tile folders use 30 arc-second naming (not 30 metres).
+          # Select only the actual *_DEM.tif COG, never EDM/FLM/HEM/WBM layers.
           for lat in range(29, 39):
-              ns = f"N{lat:02d}_00"
               for lon in range(60, 76):
-                  ew = f"E{lon:03d}_00"
-                  tile = f"Copernicus_DSM_COG_30_{ns}_{ew}_DEM"
-                  prefix = tile + "/"
-                  response = client.list_objects_v2(Bucket=bucket, Prefix=prefix)
-                  objects = [o["Key"] for o in response.get("Contents", [])
-                             if o["Key"].lower().endswith((".tif", ".tiff"))]
-                  if not objects:
+                  tile = f"Copernicus_DSM_COG_30_N{lat:02d}_00_E{lon:03d}_00_DEM"
+                  response = client.list_objects_v2(Bucket=bucket, Prefix=tile + "/")
+                  keys = [o["Key"] for o in response.get("Contents", [])
+                          if o["Key"].endswith("/" + tile + ".tif")]
+                  if not keys:
                       missing.append(tile)
                       continue
-                  key = max(objects, key=lambda k: next(
-                      o["Size"] for o in response["Contents"] if o["Key"] == k))
-                  dest = root / Path(key).name
+                  key = keys[0]
+                  dest = root / (tile + ".tif")
                   if not dest.exists():
-                      print("Downloading", key, flush=True)
+                      print("Downloading verified DEM:", key, flush=True)
                       client.download_file(bucket, key, str(dest))
+                  try:
+                      with rasterio.open(dest) as ds:
+                          if ds.count != 1 or ds.crs is None:
+                              raise ValueError(f"unexpected bands/CRS: {ds.count}, {ds.crs}")
+                          sample = ds.read(1, out_shape=(min(100, ds.height), min(100, ds.width)),
+                                           masked=True).compressed()
+                          if sample.size == 0:
+                              raise ValueError("all NoData")
+                          p1, p50, p99 = np.percentile(sample, [1, 50, 99])
+                          if p1 < -500 or p50 < -100 or p99 > 9000:
+                              raise ValueError(f"implausible elevations p1/p50/p99={p1:.1f}/{p50:.1f}/{p99:.1f} m")
+                          if p50 < 50 and p99 < 500:
+                              raise ValueError(f"looks like a non-elevation layer p50/p99={p50:.1f}/{p99:.1f} m")
+                          print(f"Validated {tile}: p1={p1:.0f}m p50={p50:.0f}m p99={p99:.0f}m")
+                  except Exception as exc:
+                      dest.unlink(missing_ok=True)
+                      rejected.append(f"{tile}: {exc}")
+                      continue
                   paths.append(dest)
 
+          if rejected:
+              raise RuntimeError("Rejected DEM tiles:\\n" + "\\n".join(rejected[:20]))
           if not paths:
-              raise RuntimeError("No Copernicus DEM tiles were found; check public S3 object naming.")
-          print(f"Downloaded/available tiles: {len(paths)}; missing cells: {len(missing)}")
-          if missing:
-              print("Missing tile folders (may be ocean/edge coverage):", ", ".join(missing[:30]))
-
+              raise RuntimeError("No valid Copernicus DEM tiles were found.")
+          print(f"Validated DEM tiles: {len(paths)}; missing grid cells: {len(missing)}")
           datasets = [rasterio.open(p) for p in paths]
           try:
               mosaic, transform = merge(
-                  datasets,
-                  bounds=(60.4, 29.0, 75.1, 38.5),
-                  res=(0.003, 0.003),
-                  nodata=-9999.0,
-                  method="first",
+                  datasets, bounds=(60.4, 29.0, 75.1, 38.5),
+                  res=(0.003, 0.003), nodata=-9999.0, method="first"
               )
               profile = datasets[0].profile.copy()
               profile.update(driver="GTiff", height=mosaic.shape[1], width=mosaic.shape[2],
@@ -89,6 +102,11 @@ jobs:
               out.parent.mkdir(parents=True, exist_ok=True)
               with rasterio.open(out, "w", **profile) as dst:
                   dst.write(mosaic[0].astype("float32"), 1)
+              valid = mosaic[0][mosaic[0] != -9999.0]
+              p1, p50, p95, p99 = np.percentile(valid, [1, 50, 95, 99])
+              print(f"National DEM p1/p50/p95/p99: {p1:.0f}/{p50:.0f}/{p95:.0f}/{p99:.0f} m")
+              if p50 < 100 or p95 < 500 or p99 > 8500:
+                  raise RuntimeError("National DEM sanity check failed; refusing to render a distorted terrain.")
               print("DEM mosaic:", out, "shape:", mosaic.shape)
           finally:
               for ds in datasets:
