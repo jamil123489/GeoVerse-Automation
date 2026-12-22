@@ -18,7 +18,9 @@
 9. **Final atlas:** pull back to regional terrain, show dated timeline and source credits.
 
 ## Role of each integrated tool
-- OpenAnimateMyMaps: animated fills/borders, camera, orbit and 3D annotations.
+- OpenAnimateMyMaps: primary cinematic map engine for globe/region camera moves, progressive historical frontier drawing, animated fills/borders and annotations. Historical frontier geometry must visibly evolve during each dated chapter, not be deferred to the final modern map.
+- Satellite-first backgrounds: use an imagery basemap with visible terrain texture and a persistent on-screen source attribution. Keep labels and boundary strokes high-contrast. If imagery retrieval fails, use a relief-style fallback rather than a blank flat map.
+- Timeline rule: do not draw the present-day Afghanistan outline over 1747–1895 scenes. Draw the dated historical extent as it expands/contracts; reveal the modern outline only in the 1919–today chapter as a separate reference layer.
 - MapStage: reproducible time-based shots, terrain/relief, routes, labels and frame seeking. Its upstream default compliance profile suppresses national/provincial borders for a China-specific publishing context; GeoVerse uses it only for camera, terrain, route and label staging, not as the border authority.
 - QGIS 3.40 + QGIS Animation Workbench: georeferencing, digitizing, validation, map composition and optional in-QGIS animation. The plugin supports QGIS 3.x / 3.26+.
 - BorderDrift: source-aware historical timeline and uncertainty methodology. Its own README says detailed OpenHistoricalMap coverage is East Asia 1900–1950; other periods/regions rely on approximate Cliopatria year-level shapes. Therefore it is a research cross-check, not an authoritative Afghanistan boundary feed.
