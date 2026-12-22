@@ -7,3 +7,6 @@
 [submodule "tools/BorderDrift"]
 	path = tools/BorderDrift
 	url = https://github.com/borderdrift-org/borderdrift.git
+[submodule "tools/Concat"]
+	path = tools/Concat
+	url = https://github.com/jub0t/Concat.git
