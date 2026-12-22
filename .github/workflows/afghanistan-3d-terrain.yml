@@ -1,0 +1,109 @@
+name: GeoVerse Afghanistan 3D Terrain Preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "gis/afghanistan_3d/**"
+      - ".github/workflows/afghanistan-3d-terrain.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geoverse-afghanistan-3d
+  cancel-in-progress: true
+
+jobs:
+  render-terrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install geospatial dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy matplotlib pillow rasterio boto3
+      - name: Download Copernicus DEM GLO-90 tiles and build national mosaic
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import boto3
+          from botocore import UNSIGNED
+          from botocore.config import Config
+          import rasterio
+          from rasterio.merge import merge
+
+          bucket = "copernicus-dem-90m"
+          client = boto3.client("s3", region_name="eu-central-1",
+                                config=Config(signature_version=UNSIGNED))
+          root = Path("data/copernicus-glo90")
+          root.mkdir(parents=True, exist_ok=True)
+          paths = []
+          missing = []
+          for lat in range(29, 39):
+              ns = f"N{lat:02d}_00"
+              for lon in range(60, 76):
+                  ew = f"E{lon:03d}_00"
+                  tile = f"Copernicus_DSM_COG_30_{ns}_{ew}_DEM"
+                  prefix = tile + "/"
+                  response = client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+                  objects = [o["Key"] for o in response.get("Contents", [])
+                             if o["Key"].lower().endswith((".tif", ".tiff"))]
+                  if not objects:
+                      missing.append(tile)
+                      continue
+                  key = max(objects, key=lambda k: next(
+                      o["Size"] for o in response["Contents"] if o["Key"] == k))
+                  dest = root / Path(key).name
+                  if not dest.exists():
+                      print("Downloading", key, flush=True)
+                      client.download_file(bucket, key, str(dest))
+                  paths.append(dest)
+
+          if not paths:
+              raise RuntimeError("No Copernicus DEM tiles were found; check public S3 object naming.")
+          print(f"Downloaded/available tiles: {len(paths)}; missing cells: {len(missing)}")
+          if missing:
+              print("Missing tile folders (may be ocean/edge coverage):", ", ".join(missing[:30]))
+
+          datasets = [rasterio.open(p) for p in paths]
+          try:
+              mosaic, transform = merge(
+                  datasets,
+                  bounds=(60.4, 29.0, 75.1, 38.5),
+                  res=(0.003, 0.003),
+                  nodata=-9999.0,
+                  method="first",
+              )
+              profile = datasets[0].profile.copy()
+              profile.update(driver="GTiff", height=mosaic.shape[1], width=mosaic.shape[2],
+                             count=1, dtype="float32", crs="EPSG:4326",
+                             transform=transform, nodata=-9999.0,
+                             compress="deflate", tiled=True)
+              out = Path("data/afghanistan-copernicus-glo90.tif")
+              out.parent.mkdir(parents=True, exist_ok=True)
+              with rasterio.open(out, "w", **profile) as dst:
+                  dst.write(mosaic[0].astype("float32"), 1)
+              print("DEM mosaic:", out, "shape:", mosaic.shape)
+          finally:
+              for ds in datasets:
+                  ds.close()
+          PY
+      - name: Render 2D satellite and 3D terrain images
+        run: |
+          python gis/afghanistan_3d/build_satellite_terrain.py --dem data/afghanistan-copernicus-glo90.tif
+      - name: Upload terrain preview assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoVerse-Afghanistan-2D-3D-Terrain-Preview
+          path: |
+            output/afghanistan-3d/afghanistan-2d-satellite.png
+            output/afghanistan-3d/afghanistan-3d-satellite-terrain.png
+            data/afghanistan-copernicus-glo90.tif
+          if-no-files-found: error
+          retention-days: 30
