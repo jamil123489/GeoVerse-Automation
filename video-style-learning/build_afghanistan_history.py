@@ -10,7 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.animation import FFMpegWriter
 from matplotlib.patches import Polygon as MplPolygon
-from shapely.geometry import shape, Polygon, MultiPolygon
+from shapely.geometry import shape, Polygon, MultiPolygon, box
 from shapely.ops import unary_union
 from matplotlib.font_manager import FontProperties
 import arabic_reshaper
@@ -116,48 +116,69 @@ def main():
             except Exception: pass
           dynamic_artists=[]
           t=k/(frames_per-1)
-          # Gentle editorial camera push-in during each chapter.
-          zoom=1.0+0.035*t
-          cx=61.0+idx*.10; cy=32.4
-          ax.set_xlim(cx-(19/zoom),cx+(19/zoom)); ax.set_ylim(cy-(10.5/zoom),cy+(10.5/zoom))
-          # Remove only prior dynamic artists.
-          # Fade/expand the historical influence layer; current border remains distinct.
-          geoms=list(extent.geoms) if hasattr(extent,"geoms") else [extent]
+          # Cinematic map reveal: progressive territory growth, camera travel and layered glow.
+          ease=t*t*(3-2*t)
+          bounds=extent.bounds
+          minx,miny,maxx,maxy=bounds
+          pad=max(1.0,(maxx-minx)*.10)
+          # Reveal the historical extent from west to east instead of fading a static polygon.
+          reveal_x=minx-pad+(maxx-minx+2*pad)*ease
+          revealed=extent.intersection(box(minx-pad,miny-pad,reveal_x,maxy+pad))
+          # Editorial camera move: establish region, then push toward the changing frontier.
+          target=extent.representative_point()
+          cx=61.0*(1-ease)+target.x*ease
+          cy=32.4*(1-ease)+target.y*ease
+          zoom=1.0+0.20*math.sin(math.pi*t/2)
+          halfx=19.0/zoom; halfy=10.5/zoom
+          ax.set_xlim(cx-halfx,cx+halfx); ax.set_ylim(cy-halfy,cy+halfy)
+          # Soft outer glow + bright boundary + rich translucent fill.
+          geoms=list(revealed.geoms) if hasattr(revealed,"geoms") else [revealed]
           for g in geoms:
-            if g.geom_type=="Polygon":
-              patch=MplPolygon(list(g.exterior.coords),closed=True,facecolor=gold,
-                    edgecolor=cream,alpha=.08+.30*t,linewidth=1.5,
-                    linestyle=(0,(5,3)),zorder=4)
-              ax.add_patch(patch); dynamic_artists.append(patch)
-          # Current national boundary is always drawn above historic extents.
+            if g.geom_type=="Polygon" and not g.is_empty:
+              for lw,alpha in ((8,.08),(4,.16),(1.8,.72)):
+                patch=MplPolygon(list(g.exterior.coords),closed=True,facecolor=gold,
+                    edgecolor=gold,alpha=alpha if lw<2 else 0,
+                    linewidth=lw,linestyle="-",zorder=4)
+                ax.add_patch(patch); dynamic_artists.append(patch)
+          # National boundary remains a crisp, independent reference layer.
           for g in ([afghan] if afghan.geom_type=="Polygon" else afghan.geoms):
             p=MplPolygon(list(g.exterior.coords),closed=True,fill=False,
-                         edgecolor=teal,linewidth=2.5,zorder=7)
+                         edgecolor=teal,linewidth=2.2,zorder=7)
             ax.add_patch(p); dynamic_artists.append(p)
+          # Animate key boundary features only from their historical period onward.
           if year>=1873:
-            ln,=ax.plot(*zip(*amu),color=teal,linewidth=2.0,linestyle=(0,(4,3)),zorder=8); dynamic_artists.append(ln)
+            ln,=ax.plot(*zip(*amu),color=teal,linewidth=2.2,
+                        linestyle=(0,(4,3)),alpha=min(1,ease*1.5),zorder=8)
+            dynamic_artists.append(ln)
           if year>=1893:
-            ln,=ax.plot(*zip(*durand),color=red,linewidth=2.4,linestyle=(0,(3,3)),zorder=9); dynamic_artists.append(ln)
-          # Animated location marker and pulsing ring.
-          pulse=(k%50)/50
-          sc=ax.scatter([65.7],[33.9],s=28+150*pulse,color=gold,edgecolors=cream,
-                     linewidths=.6,alpha=1-pulse*.45,zorder=10); dynamic_artists.append(sc)
-          # Title, year and cartographic HUD.
+            ln,=ax.plot(*zip(*durand),color=red,linewidth=2.5,
+                        linestyle=(0,(3,3)),alpha=min(1,ease*1.5),zorder=9)
+            dynamic_artists.append(ln)
+          # Pulsing geographic focal point with concentric rings.
+          pulse=(k%60)/60
+          for size,alpha in ((180+420*pulse,.30*(1-pulse)),(42,1)):
+            sc=ax.scatter([65.7],[33.9],s=size,color=gold,edgecolors=cream,
+                          linewidths=.8,alpha=alpha,zorder=10)
+            dynamic_artists.append(sc)
+          # Replace minimal header with a cinematic chapter panel and progress marker.
           for txt in list(fig.texts): txt.remove()
           fig.text(.055,.955,"GEOVERSE  /  ATLAS OF AFGHANISTAN",color=gold,
                    fontsize=13,weight="bold")
-          fig.text(.945,.955,"HISTORY • GIS • CARTOGRAPHY",color=muted,
+          fig.text(.945,.955,"HISTORY  •  GIS  •  CARTOGRAPHY",color=muted,
                    fontsize=10,ha="right")
-          fig.text(.055,.895,fa(title),color=cream,fontsize=22,weight="bold",
+          fig.text(.055,.885,fa(title),color=cream,fontsize=25,weight="bold",
                    fontproperties=fp)
-          fig.text(.055,.055,fa(subtitle),color=cream,fontsize=12,fontproperties=fp)
-          fig.text(.945,.055,fa("قلمرو تاریخی تقریبی  |  مرز امروز"),color=teal,
-                   fontsize=10,ha="right",fontproperties=fp)
-          # Timeline progression.
+          fig.text(.055,.845,fa(subtitle),color="#d6c9aa",fontsize=13,
+                   fontproperties=fp)
+          # Era chip and legend: distinguish historic influence from modern borders.
+          fig.text(.945,.885,str(year),color=gold,fontsize=27,weight="bold",ha="right")
+          fig.text(.945,.845,fa("قلمرو تاریخی تقریبی"),color=gold,fontsize=10,ha="right",fontproperties=fp)
+          fig.text(.945,.815,fa("مرز امروزی افغانستان"),color=teal,fontsize=10,ha="right",fontproperties=fp)
+          # Timeline progression and chapter ticks.
           fig.patches.clear()
           fig.patches.extend([
-            plt.Rectangle((.055,.025),.89,.006,transform=fig.transFigure,fc="#405766",ec="none"),
-            plt.Rectangle((.055,.025),.89*((idx+t)/total),.006,transform=fig.transFigure,fc=gold,ec="none")
+            plt.Rectangle((.055,.025),.89,.008,transform=fig.transFigure,fc="#344b5a",ec="none"),
+            plt.Rectangle((.055,.025),.89*((idx+ease)/total),.008,transform=fig.transFigure,fc=gold,ec="none")
           ])
           writer.grab_frame()
     plt.close(fig)
