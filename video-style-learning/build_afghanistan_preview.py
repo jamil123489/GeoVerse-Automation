@@ -142,7 +142,7 @@ def loc_map(item_id: str, dest: Path):
     return dest
 
 def mapcast(country: str, camera: str, basemap: str, out: Path):
-    cmd = ["npx", "--yes", "mapcast", "quick", country, "--camera", camera, "--style", "highlight", "--color", "#D7A84B", "-o", str(out)]
+    cmd = ["mapcast", "quick", country, "--camera", camera, "--style", "highlight", "--color", "#D7A84B", "-o", str(out)]
     if basemap == "paper":
         cmd += ["--basemap", "paper"]
     run(cmd)
@@ -220,7 +220,7 @@ def main():
     loc_map("2021668602", MAPS / "afghanistan-frontier-1885.jpg")
     loc_map("2021668597", MAPS / "afghanistan-neighbours-1890.jpg")
 
-    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
+    run(["python", str(ROOT / "video-style-learning" / "render_gis_scene.py"), str(CLIPS / "gis-control-points.mp4")])\n\n    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
     mapcast("Afghanistan", "zoom-in", "paper", CLIPS / "paper-map-zoom.mp4")
 
     make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
@@ -231,7 +231,7 @@ def main():
         (CLIPS/"globe-to-afghanistan.mp4", CLIPS/"scene-globe.mp4", "افغانستان در قلب آسیا"),
         (CLIPS/"map-1885.mp4", CLIPS/"scene-1885.mp4", "مرزهای تاریخی افغانستان | ۱۸۸۵"),
         (CLIPS/"paper-map-zoom.mp4", CLIPS/"scene-paper.mp4", "تحول جغرافیای منطقه"),
-        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),
+        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),\n        (CLIPS/"gis-control-points.mp4", CLIPS/"scene-gis.mp4", "GIS و نقشه‌برداری | نقاط کنترل و سیستم مختصات"),
     ]
     for source, target, title in map_scenes:
         animate_map_clip(source, target, title)
