@@ -12,7 +12,7 @@ import os
 from qgis.core import (
     QgsProject, QgsVectorLayer, QgsCoordinateReferenceSystem,
     QgsVectorFileWriter, QgsWkbTypes, QgsFillSymbol, QgsLineSymbol,
-    QgsMarkerSymbol, QgsSingleSymbolRenderer, Qgis
+    QgsMarkerSymbol, QgsSingleSymbolRenderer, QgsCoordinateTransform
 )
 
 ROOT = Path(os.environ.get("GEOVERSE_ROOT", Path.cwd())).resolve()
@@ -58,8 +58,8 @@ for layer in project.mapLayers().values():
     options = QgsVectorFileWriter.SaveVectorOptions()
     options.driverName = "GeoJSON"
     options.fileEncoding = "UTF-8"
-    options.ct = project.transformContext()
-    options.ct = QgsCoordinateReferenceSystem("EPSG:4326")
+    target_crs = QgsCoordinateReferenceSystem("EPSG:4326")
+    options.ct = QgsCoordinateTransform(layer.crs(), target_crs, project.transformContext())
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in layer.name())
     target = str(OUT / (safe_name + ".geojson"))
     result = QgsVectorFileWriter.writeAsVectorFormatV3(
