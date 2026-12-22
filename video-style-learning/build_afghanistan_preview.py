@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build a short proof-of-concept for the GeoVerse Afghanistan borders documentary.
 
-Uses MapCast for animated modern-map/globe shots, LOC historical map scans,
-and selected Wikimedia Commons footage with recorded licenses. This is a
-preview pipeline, not the finished 15-minute documentary.
+Uses only animated geographic maps and historical map records. No generic
+stock footage or decorative imagery is included. This remains a short preview,
+not the finished long-form documentary.
 """
 from __future__ import annotations
 import json, os, shutil, subprocess, urllib.parse, time
@@ -150,7 +150,7 @@ def mapcast(country: str, camera: str, basemap: str, out: Path):
         raise RuntimeError(f"MapCast did not produce expected video: {out}")
 
 def make_still_motion(image: Path, output: Path, seconds: int, label: str):
-    # Smooth Ken-Burns camera move across the authentic scanned map.
+    # Smooth map camera move; crop to fill frame and avoid black bars.
     vf = (
         "scale=2560:1440:force_original_aspect_ratio=increase,"
         "crop=2560:1440,"
@@ -171,37 +171,18 @@ def main():
     loc_map("2021668602", MAPS / "afghanistan-frontier-1885.jpg")
     loc_map("2021668597", MAPS / "afghanistan-neighbours-1890.jpg")
 
-    # Publicly licensed moving footage: US National Archives public-domain
-    # newsreel; Hindu Kush aerial CC BY 3.0; Wakhan crossing CC0.
-    download("https://commons.wikimedia.org/wiki/Special:Redirect/file/Afghanistan.ogv", ASSETS / "afghanistan-1973.ogv")
-    download("https://commons.wikimedia.org/wiki/Special:Redirect/file/Aerial_video_of_Hindu_Kush_Range_in_Afghanistan.ogv", ASSETS / "hindu-kush-aerial.ogv")
-    download("https://commons.wikimedia.org/wiki/Special:Redirect/file/River_crossing_wakhan.webm", ASSETS / "wakhan-river-crossing.webm")
-
     mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
     mapcast("Afghanistan", "zoom-in", "paper", CLIPS / "paper-map-zoom.mp4")
 
     make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
     make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 14, "Afghanistan and neighbouring countries - Library of Congress")
 
-    # Convert source footage to a common 1080p/25fps silent format.
-    footage = [
-        (ASSETS / "afghanistan-1973.ogv", CLIPS / "archive-1973.mp4", 24),
-        (ASSETS / "hindu-kush-aerial.ogv", CLIPS / "hindu-kush.mp4", 20),
-        (ASSETS / "wakhan-river-crossing.webm", CLIPS / "wakhan.mp4", 18),
-    ]
-    for src, dst, duration in footage:
-        run(["ffmpeg","-y","-i",src,"-t",duration,"-an","-vf",
-             "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1",
-             "-r","25","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",dst])
-
+    # Strict map-only visual sequence: no generic stock footage or decorative images.
     sequence = [
         CLIPS/"globe-to-afghanistan.mp4",
-        CLIPS/"hindu-kush.mp4",
         CLIPS/"map-1885.mp4",
-        CLIPS/"archive-1973.mp4",
         CLIPS/"paper-map-zoom.mp4",
         CLIPS/"map-1890.mp4",
-        CLIPS/"wakhan.mp4",
     ]
     concat = OUT / "concat.txt"
     concat.write_text("".join(f"file '{p.resolve().as_posix()}'\n" for p in sequence), encoding="utf-8")
