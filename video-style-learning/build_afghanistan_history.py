@@ -13,6 +13,8 @@ from matplotlib.patches import Polygon as MplPolygon
 from shapely.geometry import shape, Polygon, MultiPolygon
 from shapely.ops import unary_union
 from matplotlib.font_manager import FontProperties
+import arabic_reshaper
+from bidi.algorithm import get_display
 
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"output"/"afghanistan-history"
@@ -29,6 +31,8 @@ def fetch(url,path,minsize=1000):
     path.write_bytes(r.content)
 def run(cmd,**kw):
     print("+"," ".join(map(str,cmd)),flush=True); subprocess.run(list(map(str,cmd)),check=True,**kw)
+def fa(text):
+    return get_display(arabic_reshaper.reshape(text))
 def geom_patch(ax,geom,face,edge,alpha=.5,lw=1.5,ls="-",z=3):
     geoms=list(geom.geoms) if hasattr(geom,"geoms") else [geom]
     for g in geoms:
@@ -81,7 +85,7 @@ def main():
         geom_patch(ax,g,land,"#71828a",.9,.8,z=1)
         rp=g.representative_point()
         labels={"Afghanistan":"افغانستان","Iran":"ایران","Pakistan":"پاکستان","India":"هند","China":"چین","Tajikistan":"تاجیکستان","Uzbekistan":"ازبکستان","Turkmenistan":"ترکمنستان"}
-        ax.text(rp.x,rp.y,labels[name],color="#b6c4ca",fontsize=10,
+        ax.text(rp.x,rp.y,fa(labels[name]),color="#b6c4ca",fontsize=10,
                 ha="center",va="center",fontproperties=fp,zorder=2)
     # Current Afghanistan boundary is the fixed reference layer.
     geom_patch(ax,afghan,"none",teal,1,2.4,z=6)
@@ -89,26 +93,34 @@ def main():
     ax.grid(color="#5b7a89",alpha=.22,linestyle=(0,(2,5)),linewidth=.65)
     ax.tick_params(colors=muted,labelsize=8)
     for s in ax.spines.values(): s.set_color("#526b7a")
-    ax.set_xlabel("LONGITUDE  /  طول جغرافیایی",color=muted,fontsize=9)
-    ax.set_ylabel("LATITUDE  /  عرض جغرافیایی",color=muted,fontsize=9)
+    ax.set_xlabel(fa("LONGITUDE  /  طول جغرافیایی"),color=muted,fontsize=9)
+    ax.set_ylabel(fa("LATITUDE  /  عرض جغرافیایی"),color=muted,fontsize=9)
     # A schematic Durand trace is deliberately labeled approximate.
     durand=[(71.1,34.0),(71.5,33.0),(70.8,32.0),(70.2,31.0),(69.8,30.0),(69.5,29.0),(69.2,28.0),(68.5,27.0),(67.5,26.5)]
     # Amu Darya approximate river/boundary segment.
     amu=[(61.5,37.3),(64.0,37.1),(67.0,37.2),(70.0,37.0),(73.0,37.2)]
-    total=len(stages); frames_per=275 # 11 sec per stage, ~121 sec total
+    audio=OUT/"narration.wav"
+    if not audio.exists() or audio.stat().st_size<100_000:
+      run(["piper","--model",str(MODEL),"--config",str(CONFIG),"--output_file",str(audio)], input=VOICE.read_text(encoding="utf-8"),text=True,encoding="utf-8")
+    audio_seconds=float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(audio)],text=True).strip())
+    total=len(stages); frames_per=max(220,math.ceil((audio_seconds+5)/total*FPS))
+    print(f"NARRATION_SECONDS={audio_seconds:.1f}; FRAMES_PER_STAGE={frames_per}",flush=True)
     video=OUT/"maps-animation.mp4"
     writer=FFMpegWriter(fps=FPS,codec="libx264",bitrate=6500,extra_args=["-pix_fmt","yuv420p"])
+    dynamic_artists=[]
     with writer.saving(fig,str(video),dpi=100):
       for idx,(year,title,extent,subtitle) in enumerate(stages):
         for k in range(frames_per):
+          for artist in dynamic_artists:
+            try: artist.remove()
+            except Exception: pass
+          dynamic_artists=[]
           t=k/(frames_per-1)
           # Gentle editorial camera push-in during each chapter.
           zoom=1.0+0.035*t
           cx=61.0+idx*.10; cy=32.4
           ax.set_xlim(cx-(19/zoom),cx+(19/zoom)); ax.set_ylim(cy-(10.5/zoom),cy+(10.5/zoom))
           # Remove only prior dynamic artists.
-          for art in list(ax.patches):
-            if getattr(art,"_gv_dynamic",False): art.remove()
           # Fade/expand the historical influence layer; current border remains distinct.
           geoms=list(extent.geoms) if hasattr(extent,"geoms") else [extent]
           for g in geoms:
@@ -116,30 +128,30 @@ def main():
               patch=MplPolygon(list(g.exterior.coords),closed=True,facecolor=gold,
                     edgecolor=cream,alpha=.08+.30*t,linewidth=1.5,
                     linestyle=(0,(5,3)),zorder=4)
-              patch._gv_dynamic=True; ax.add_patch(patch)
+              ax.add_patch(patch); dynamic_artists.append(patch)
           # Current national boundary is always drawn above historic extents.
           for g in ([afghan] if afghan.geom_type=="Polygon" else afghan.geoms):
             p=MplPolygon(list(g.exterior.coords),closed=True,fill=False,
                          edgecolor=teal,linewidth=2.5,zorder=7)
-            p._gv_dynamic=True; ax.add_patch(p)
+            ax.add_patch(p); dynamic_artists.append(p)
           if year>=1873:
-            ax.plot(*zip(*amu),color=teal,linewidth=2.0,linestyle=(0,(4,3)),zorder=8)
+            ln,=ax.plot(*zip(*amu),color=teal,linewidth=2.0,linestyle=(0,(4,3)),zorder=8); dynamic_artists.append(ln)
           if year>=1893:
-            ax.plot(*zip(*durand),color=red,linewidth=2.4,linestyle=(0,(3,3)),zorder=9)
+            ln,=ax.plot(*zip(*durand),color=red,linewidth=2.4,linestyle=(0,(3,3)),zorder=9); dynamic_artists.append(ln)
           # Animated location marker and pulsing ring.
           pulse=(k%50)/50
-          ax.scatter([65.7],[33.9],s=28+150*pulse,color=gold,edgecolors=cream,
-                     linewidths=.6,alpha=1-pulse*.45,zorder=10)
+          sc=ax.scatter([65.7],[33.9],s=28+150*pulse,color=gold,edgecolors=cream,
+                     linewidths=.6,alpha=1-pulse*.45,zorder=10); dynamic_artists.append(sc)
           # Title, year and cartographic HUD.
           for txt in list(fig.texts): txt.remove()
           fig.text(.055,.955,"GEOVERSE  /  ATLAS OF AFGHANISTAN",color=gold,
                    fontsize=13,weight="bold")
           fig.text(.945,.955,"HISTORY • GIS • CARTOGRAPHY",color=muted,
                    fontsize=10,ha="right")
-          fig.text(.055,.895,title,color=cream,fontsize=22,weight="bold",
+          fig.text(.055,.895,fa(title),color=cream,fontsize=22,weight="bold",
                    fontproperties=fp)
-          fig.text(.055,.055,subtitle,color=cream,fontsize=12,fontproperties=fp)
-          fig.text(.945,.055,"قلمرو تاریخی تقریبی  |  مرز امروز",color=teal,
+          fig.text(.055,.055,fa(subtitle),color=cream,fontsize=12,fontproperties=fp)
+          fig.text(.945,.055,fa("قلمرو تاریخی تقریبی  |  مرز امروز"),color=teal,
                    fontsize=10,ha="right",fontproperties=fp)
           # Timeline progression.
           fig.patches.clear()
@@ -150,9 +162,6 @@ def main():
           writer.grab_frame()
     plt.close(fig)
     # Male Persian narrator: Ganji voice, Apache-2.0 ONNX model.
-    audio=OUT/"narration.wav"
-    run(["piper","--model",str(MODEL),"--config",str(CONFIG),"--output_file",str(audio)],
-        input=VOICE.read_text(encoding="utf-8"),text=True,encoding="utf-8")
     final=OUT/"GeoVerse-Afghanistan-Borders-History.mp4"
     # Freeze last map frame if narration is slightly longer than map animation.
     run(["ffmpeg","-y","-i",str(video),"-i",str(audio),"-filter_complex",
