@@ -150,16 +150,65 @@ def mapcast(country: str, camera: str, basemap: str, out: Path):
         raise RuntimeError(f"MapCast did not produce expected video: {out}")
 
 def make_still_motion(image: Path, output: Path, seconds: int, label: str):
-    # Smooth map camera move; crop to fill frame and avoid black bars.
+    """Animate a historical map with a continuous camera move and readable title."""
+    safe_label = label.replace(":", " ").replace("'", "")
     vf = (
         "scale=2560:1440:force_original_aspect_ratio=increase,"
         "crop=2560:1440,"
         f"zoompan=z='min(zoom+0.0007,1.12)':d={seconds*25}:s=1920x1080:fps=25,"
+        f"drawtext=font='Noto Sans':text='{safe_label}':fontcolor=white:fontsize=38:"
+        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
+        "fade=t=in:st=0:d=0.7,fade=t=out:st=" + str(max(0, seconds-0.7)) + ":d=0.7,"
         "format=yuv420p"
     )
     run(["ffmpeg","-y","-loop","1","-i",image,"-vf",vf,"-t",seconds,"-r","25",
          "-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",
          "-metadata",f"title={label}",output])
+
+
+def animate_map_clip(source: Path, output: Path, title: str):
+    """Apply consistent cartographic titles and gentle fades to MapCast footage."""
+    safe_title = title.replace(":", " ").replace("'", "")
+    duration = float(subprocess.check_output([
+        "ffprobe","-v","error","-show_entries","format=duration",
+        "-of","default=noprint_wrappers=1:nokey=1",str(source)
+    ], text=True).strip())
+    fade_out = max(0.1, duration - 0.7)
+    vf = (
+        "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"
+        f"drawtext=font='Noto Sans':text='{safe_title}':fontcolor=white:fontsize=38:"
+        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
+        "fade=t=in:st=0:d=0.7,"
+        f"fade=t=out:st={fade_out:.2f}:d=0.7,format=yuv420p"
+    )
+    run(["ffmpeg","-y","-i",source,"-vf",vf,"-an","-r","25",
+         "-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",output])
+
+
+def stitch_map_scenes(scenes: list[Path], output: Path):
+    """Join animated map scenes with short cross-dissolves, never a static slideshow."""
+    durations = []
+    for scene in scenes:
+        value = subprocess.check_output([
+            "ffprobe","-v","error","-show_entries","format=duration",
+            "-of","default=noprint_wrappers=1:nokey=1",str(scene)
+        ], text=True).strip()
+        durations.append(float(value))
+    inputs = []
+    for scene in scenes:
+        inputs += ["-i", str(scene)]
+    graph = []
+    previous = "[0:v]"
+    elapsed = durations[0]
+    for index in range(1, len(scenes)):
+        label = f"[mix{index}]"
+        offset = max(0.0, elapsed - 0.8)
+        graph.append(f"{previous}[{index}:v]xfade=transition=fade:duration=0.8:offset={offset:.3f}{label}")
+        previous = label
+        elapsed += durations[index] - 0.8
+    run(["ffmpeg","-y",*inputs,"-filter_complex",";".join(graph),
+         "-map",previous,"-an","-r","25","-c:v","libx264","-preset","medium",
+         "-crf","19","-pix_fmt","yuv420p",output])
 
 def main():
     for binary in ("ffmpeg","ffprobe","npx"):
@@ -177,17 +226,17 @@ def main():
     make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
     make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 14, "Afghanistan and neighbouring countries - Library of Congress")
 
-    # Strict map-only visual sequence: no generic stock footage or decorative images.
-    sequence = [
-        CLIPS/"globe-to-afghanistan.mp4",
-        CLIPS/"map-1885.mp4",
-        CLIPS/"paper-map-zoom.mp4",
-        CLIPS/"map-1890.mp4",
+    # Every shot is a moving map; no stock footage or decorative stills.
+    map_scenes = [
+        (CLIPS/"globe-to-afghanistan.mp4", CLIPS/"scene-globe.mp4", "افغانستان در قلب آسیا"),
+        (CLIPS/"map-1885.mp4", CLIPS/"scene-1885.mp4", "مرزهای تاریخی افغانستان | ۱۸۸۵"),
+        (CLIPS/"paper-map-zoom.mp4", CLIPS/"scene-paper.mp4", "تحول جغرافیای منطقه"),
+        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),
     ]
-    concat = OUT / "concat.txt"
-    concat.write_text("".join(f"file '{p.resolve().as_posix()}'\n" for p in sequence), encoding="utf-8")
+    for source, target, title in map_scenes:
+        animate_map_clip(source, target, title)
     silent = OUT / "visual-cut.mp4"
-    run(["ffmpeg","-y","-f","concat","-safe","0","-i",concat,"-c","copy",silent])
+    stitch_map_scenes([item[1] for item in map_scenes], silent)
 
     # Persian neural narration via the MIT-licensed Mana Persian Piper model.
     voice = ASSETS / "fa_IR-mana-medium.onnx"
