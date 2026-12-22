@@ -21,7 +21,7 @@ VOICE=ROOT/"content"/"longform"/"afghanistan-borders"/"voiceover-history-fa.txt"
 MODEL=ASSETS/"ganji-male.onnx"; CONFIG=ASSETS/"ganji-male.onnx.json"
 GEOJSON=ASSETS/"countries.geojson"
 FONT="/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
-W,H=1920,1080; FPS=25
+W,H=1920,1080; FPS=25; RENDER_FPS=10
 def fetch(url,path,minsize=1000):
     if path.exists() and path.stat().st_size>minsize: return
     r=requests.get(url,timeout=180); r.raise_for_status()
@@ -102,7 +102,7 @@ def main():
     total=len(stages); frames_per=max(220,math.ceil((audio_seconds+5)/total*FPS))
     print(f"NARRATION_SECONDS={audio_seconds:.1f}; FRAMES_PER_STAGE={frames_per}",flush=True)
     video=OUT/"maps-animation.mp4"
-    writer=FFMpegWriter(fps=FPS,codec="libx264",bitrate=6500,extra_args=["-pix_fmt","yuv420p"])
+    writer=FFMpegWriter(fps=RENDER_FPS,codec="libx264",bitrate=6500,extra_args=["-pix_fmt","yuv420p"])
     dynamic_artists=[]
     with writer.saving(fig,str(video),dpi=100):
       for idx,(year,title,extent,subtitle) in enumerate(stages):
@@ -180,7 +180,7 @@ def main():
     final=OUT/"GeoVerse-Afghanistan-Borders-History.mp4"
     # Freeze last map frame if narration is slightly longer than map animation.
     run(["ffmpeg","-y","-i",str(video),"-i",str(audio),"-filter_complex",
-         "[0:v]fps=25,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
+         "[0:v]minterpolate=fps=25:mi_mode=blend,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
          "-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast",
          "-crf","20","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",
          "-metadata","title=GeoVerse | Afghanistan: From Ahmad Shah Durrani to Modern Borders",
