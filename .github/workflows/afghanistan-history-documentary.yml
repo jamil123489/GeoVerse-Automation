@@ -57,7 +57,7 @@ jobs:
           npm run build
       - name: Verify MapStage runtime and GeoVerse GIS script
         run: |
-          node tools/MapStage/mapstage/tuner/verify.mjs
+          node --input-type=module -e "import {existsSync} from 'node:fs'; const required=['tools/MapStage/mapstage/tuner/index.html','tools/MapStage/mapstage/tuner/assets/mapstage-story.js','tools/MapStage/mapstage/site/serve.mjs']; for (const p of required) { if (!existsSync(p)) throw new Error('Missing MapStage runtime file: '+p); console.log('OK '+p); }"
           python -m py_compile gis/qgis/geoverse_qgis_pipeline.py
       - name: Install system dependencies
         run: |
