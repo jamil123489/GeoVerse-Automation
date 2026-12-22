@@ -162,10 +162,8 @@ def main():
                    fontsize=13,weight="bold")
           fig.text(.945,.955,"HISTORY  •  GIS  •  CARTOGRAPHY",color=muted,
                    fontsize=10,ha="right")
-          fig.text(.055,.885,title,color=cream,fontsize=25,weight="bold",alpha=min(1,t*3),
-                   y=.885+.018*(1-min(1,t*3)))
-          fig.text(.055,.845,subtitle,color="#d6c9aa",fontsize=13,alpha=min(1,t*3),
-                   y=.845+.012*(1-min(1,t*3)))
+          fig.text(.055,.885+.018*(1-min(1,t*3)),title,color=cream,fontsize=25,weight="bold",alpha=min(1,t*3))
+          fig.text(.055,.845+.012*(1-min(1,t*3)),subtitle,color="#d6c9aa",fontsize=13,alpha=min(1,t*3))
           # Era chip and legend: distinguish historic influence from modern borders.
           fig.text(.945,.885,str(year),color=gold,fontsize=27,weight="bold",ha="right")
           fig.text(.945,.845,"APPROX. HISTORICAL EXTENT",color=gold,fontsize=10,ha="right")
@@ -185,7 +183,7 @@ def main():
          "[0:v]fps=25,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
          "-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast",
          "-crf","20","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",
-         "-metadata","title=GeoVerse | از احمدشاه درانی تا مرزهای امروز افغانستان",
+         "-metadata","title=GeoVerse | Afghanistan: From Ahmad Shah Durrani to Modern Borders",
          str(final)])
     print("VIDEO_READY="+str(final),flush=True)
 if __name__=="__main__": main()

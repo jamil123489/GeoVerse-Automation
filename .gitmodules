@@ -1,0 +1,3 @@
+[submodule "tools/OpenAnimateMyMaps"]
+	path = tools/OpenAnimateMyMaps
+	url = https://github.com/bouclem/OpenAnimateMyMaps.git
