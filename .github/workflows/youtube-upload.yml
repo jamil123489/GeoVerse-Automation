@@ -1,0 +1,96 @@
+name: GeoVerse YouTube private upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Successful GitHub Actions run ID containing the media artifact"
+        required: true
+        type: string
+      artifact_name:
+        description: "Artifact name, for example media-<commit-sha>"
+        required: true
+        type: string
+      video_path:
+        description: "MP4 path inside the downloaded artifact"
+        required: true
+        type: string
+      title:
+        description: "Reviewed YouTube title (max 100 characters)"
+        required: true
+        type: string
+      description:
+        description: "Reviewed YouTube description"
+        required: false
+        type: string
+      tags:
+        description: "Comma-separated tags"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: geoverse-youtube-private-upload
+  cancel-in-progress: false
+
+jobs:
+  upload-private:
+    name: Upload reviewed video as private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out uploader
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "26.13.0"
+
+      - name: Download selected media artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+        run: |
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "$ARTIFACT_NAME" \
+            --dir downloaded
+
+      - name: Validate selected video
+        env:
+          VIDEO_PATH: ${{ inputs.video_path }}
+        run: |
+          set -euo pipefail
+          case "$VIDEO_PATH" in
+            /*|*..*) echo "video_path must be a relative path without .."; exit 1 ;;
+          esac
+          test -s "downloaded/$VIDEO_PATH"
+          case "$VIDEO_PATH" in
+            *.mp4|*.mov) ;;
+            *) echo "Only MP4 or MOV files are accepted"; exit 1 ;;
+          esac
+
+      - name: Upload to YouTube as private
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          VIDEO_PATH: ${{ inputs.video_path }}
+          VIDEO_TITLE: ${{ inputs.title }}
+          VIDEO_DESCRIPTION: ${{ inputs.description }}
+          VIDEO_TAGS: ${{ inputs.tags }}
+        run: |
+          node scripts/youtube-upload.mjs \
+            --file "downloaded/$VIDEO_PATH" \
+            --title "$VIDEO_TITLE" \
+            --description "$VIDEO_DESCRIPTION" \
+            --privacy private \
+            --category 27 \
+            --tags "$VIDEO_TAGS"

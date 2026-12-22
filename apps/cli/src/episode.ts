@@ -1,0 +1,417 @@
+import { LineStyle, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { BudgetTier, DRAFT_REVIEW } from "@ys/core";
+import {
+  approve,
+  describeScene,
+  draftBelow,
+  EpisodePipeline,
+  estimateWordTimings,
+  selectCandidate,
+  STAGES,
+  youtubeInput,
+  type EpisodeState,
+  type MotionMode,
+  type Stage,
+} from "@ys/pipeline";
+import type { AssetStore } from "@ys/storage";
+
+const run = promisify(execFile);
+
+export interface EpisodeArgs {
+  topic?: string;
+  lang?: string;
+  minutes?: string;
+  tier?: string;
+  budget?: string;
+  clips?: string;
+  style?: string;
+  voice?: string;
+  until?: string;
+  from?: string;
+  only?: string;
+  motion?: string;
+  manual?: boolean;
+  noQa?: boolean;
+  noRealism?: boolean;
+  sideViews?: boolean;
+  /** 3D sahne (yalnız vektör modunda). */
+  world?: boolean;
+  noReverseViews?: boolean;
+  noSetDressing?: boolean;
+  noCaptions?: boolean;
+  /** Karakter bankasından sunucu ve kadroya eklenecekler (virgüllü). */
+  presenter?: string;
+  with?: string;
+  stylePack?: string;
+  series?: string;
+  line?: string;
+  gate?: string;
+  pick?: string;
+  vertical?: boolean;
+  short?: boolean;
+  /** Footage modu: kaynak video ve resim yolları, Short süresi (sn), yazılar. */
+  footage?: string[];
+  sec?: string;
+  overlay?: string[];
+  noNarration?: boolean;
+  noTranscribe?: boolean;
+  /** YouTube analizi: adres, aday sayısı, Short süresi (sn); adaylardan Short: kimlikler (virgüllü), inceleme, müzik. */
+  youtube?: string;
+  count?: string;
+  min?: string;
+  max?: string;
+  candidates?: string;
+  review?: boolean;
+  noMusic?: boolean;
+  /** Hareketli grafik filmi: marka renkleri ve görsel yolları (logo, ekran görüntüsü); anlatım isteğe bağlı. */
+  film?: boolean;
+  color?: string[];
+  asset?: string[];
+  narration?: boolean;
+}
+
+const parseStage = (s: string | undefined): Stage | undefined => {
+  if (s === undefined) return undefined;
+  if (!(STAGES as readonly string[]).includes(s)) throw new Error(`Geçersiz aşama: ${s} (${STAGES.join(", ")})`);
+  return s as Stage;
+};
+
+export async function episodeCommand(
+  pipeline: EpisodePipeline,
+  sub: string | undefined,
+  id: string | undefined,
+  args: EpisodeArgs,
+): Promise<void> {
+  switch (sub) {
+    case "audit-voice": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      const state = await pipeline.auditVoice(id);
+      printSummary(state);
+      console.log(`Konuşma denetimi: ${state.voiceAudit!.status}, ${state.voiceAudit!.findingsCount} bulgu`);
+      if (state.voiceAudit?.status !== "complete") throw new Error("Konuşma denetimi tamamlanamadı; rapordaki atlanan ve başarısız kontrolleri inceleyin.");
+      return;
+    }
+    case "rewrite-script": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      printSummary(await pipeline.rewriteScript(id));
+      return;
+    }
+    case "compare-style": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      const state = await pipeline.compareStyle(id);
+      printSummary(state);
+      if (state.render?.styleComparison?.status !== "complete") throw new Error("Stil karşılaştırması tamamlanamadı; rapor ayrıntılarına bakın.");
+      return;
+    }
+    case "audit": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      const state = await pipeline.auditRender(id, args.short ? "short" : "main");
+      printSummary(state);
+      if ((args.short ? state.short : state.render)?.audit?.status !== "complete") throw new Error("Video denetimi tamamlanamadı; bölümdeki denetim ayrıntılarına bakın.");
+      return;
+    }
+    case "shorts": {
+      if (!id || !args.candidates?.trim()) throw new Error("Kullanım: episode shorts <analiz kimliği> --candidates c1,c2 [--review] [--no-music]");
+      const picks = args.candidates.split(",").map((s) => s.trim()).filter(Boolean);
+      const created = await pipeline.createYoutubeShorts(id, picks, { review: args.review === true, music: !args.noMusic });
+      for (const s of created) console.log(s.id);
+      // İncelemesiz Short'lar hemen üretilir (sırayla: kesim ve render makineyi paylaşır).
+      if (!args.review) for (const s of created) printSummary(await pipeline.run(s.id));
+      return;
+    }
+    case "new": {
+      if (args.youtube) {
+        const state = await pipeline.createYoutube({
+          topic: args.topic?.trim() || "YouTube",
+          lang: args.lang ?? "tr",
+          targetSec: 60,
+          tier: BudgetTier.parse(args.tier ?? "economy"),
+          budgetUsd: positive("--budget", args.budget ?? 5),
+          aiClipRatio: 0,
+          autoApprove: !args.manual,
+          captions: !args.noCaptions,
+          qa: !args.noQa,
+          youtube: youtubeInput({
+            url: args.youtube,
+            count: args.count === undefined ? undefined : positive("--count", args.count),
+            minSec: args.min === undefined ? undefined : positive("--min", args.min),
+            maxSec: args.max === undefined ? undefined : positive("--max", args.max),
+            transcribe: !args.noTranscribe,
+          }),
+          width: 1080,
+          height: 1920,
+          fps: 30,
+        });
+        console.log(state.id);
+        return;
+      }
+      if (args.film) {
+        if (!args.topic?.trim()) throw new Error("--topic gerekli (filmin brifi)");
+        const state = await pipeline.createMotion(
+          {
+            topic: args.topic.trim(),
+            lang: args.lang ?? "tr",
+            targetSec: Math.round(positive("--sec", args.sec ?? 30)),
+            tier: BudgetTier.parse(args.tier ?? "economy"),
+            budgetUsd: positive("--budget", args.budget ?? 5),
+            aiClipRatio: 0,
+            voiceId: args.voice,
+            autoApprove: !args.manual,
+            captions: !args.noCaptions,
+            qa: !args.noQa,
+            motion: { colors: (args.color ?? []).map((c) => c.trim()).filter(Boolean), images: [], narration: args.narration === true },
+            width: args.vertical ? 1080 : 1920,
+            height: args.vertical ? 1920 : 1080,
+            fps: 30,
+          },
+          (args.asset ?? []).map((path) => ({ name: path, path })),
+        );
+        console.log(state.id);
+        return;
+      }
+      if (args.footage?.length) {
+        const sec = positive("--sec", args.sec ?? 30);
+        const state = await pipeline.createFootage(
+          {
+            topic: args.topic?.trim() || "Short",
+            lang: args.lang ?? "tr",
+            targetSec: Math.round(sec),
+            tier: BudgetTier.parse(args.tier ?? "economy"),
+            budgetUsd: positive("--budget", args.budget ?? 5),
+            aiClipRatio: 0,
+            voiceId: args.voice,
+            autoApprove: !args.manual,
+            captions: !args.noCaptions,
+            qa: !args.noQa,
+            footage: { sources: [], narration: !args.noNarration, transcribe: !args.noTranscribe, texts: (args.overlay ?? []).map((t) => t.trim()).filter(Boolean) },
+            width: 1080,
+            height: 1920,
+            fps: 30,
+          },
+          args.footage.map((path) => ({ name: path, path })),
+        );
+        console.log(state.id);
+        return;
+      }
+      if (!args.topic) throw new Error("--topic gerekli");
+      const minutes = positive("--minutes", args.minutes ?? 3);
+      const budget = positive("--budget", args.budget ?? 10);
+      const clips = Number(args.clips ?? 0);
+      if (!Number.isFinite(clips) || clips < 0 || clips > 1) throw new Error("--clips 0 ile 1 arasında olmalı");
+      const state = await pipeline.create({
+        topic: args.topic,
+        lang: args.lang ?? "tr",
+        targetSec: Math.round(minutes * 60),
+        tier: BudgetTier.parse(args.tier ?? "economy"),
+        budgetUsd: budget,
+        aiClipRatio: clips,
+        motionMode: parseMotion(args.motion),
+        styleHint: args.style,
+        voiceId: args.voice,
+        autoApprove: !args.manual,
+        qa: !args.noQa,
+        realism: !args.noRealism,
+        sideViews: args.sideViews === true,
+        ...(args.world === true && parseMotion(args.motion) === "vector" ? { world: true } : {}),
+        reverseViews: !args.noReverseViews,
+        setDressing: !args.noSetDressing,
+        captions: !args.noCaptions,
+        presenter: args.presenter?.trim() || undefined,
+        bankCast: args.with ? args.with.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+        lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
+        stylePack: parseStylePack(args.stylePack),
+        series: args.series?.trim() || undefined,
+        width: args.vertical ? 1080 : 1920,
+        height: args.vertical ? 1920 : 1080,
+        fps: 30,
+      });
+      console.log(state.id);
+      return;
+    }
+    case "preview": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      printSummary(await pipeline.previewConcept(id));
+      return;
+    }
+    case "approve": {
+      if (!id || (args.gate !== "script" && args.gate !== "concept" && args.gate !== "preview")) throw new Error("Kullanım: episode approve <id> script|concept|preview");
+      const state = await pipeline.load(id);
+      approve(state, args.gate);
+      await pipeline.save(state);
+      printSummary(state);
+      return;
+    }
+    case "select": {
+      const [entityId, index] = (args.pick ?? "").split("=");
+      if (!id || !entityId || index === undefined) throw new Error("Kullanım: episode select <id> <varlık>=<sıra>  (örn. c1=2)");
+      const state = await pipeline.load(id);
+      selectCandidate(state, entityId, Number(index));
+      await pipeline.save(state);
+      printSummary(state);
+      return;
+    }
+    case "run": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      const state = await pipeline.run(id, {
+        until: parseStage(args.until),
+        from: parseStage(args.from),
+        only: parseStage(args.only),
+      });
+      printSummary(state);
+      return;
+    }
+    case "show": {
+      if (!id) throw new Error("bölüm kimliği gerekli");
+      printSummary(await pipeline.load(id));
+      return;
+    }
+    default:
+      throw new Error("Kullanım: episode new|run|show|preview|approve|select|audit|shorts");
+  }
+}
+
+function parseMotion(m: string | undefined): MotionMode | undefined {
+  if (m === undefined) return undefined;
+  if (m !== "animated" && m !== "mixed" && m !== "still" && m !== "vector") throw new Error("--motion animated|mixed|still|vector");
+  return m;
+}
+
+/** Videodaki yer: d:ss ya da s:dd:ss. */
+const clock = (ms: number) => {
+  const sec = Math.round(ms / 1000);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = String(sec % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+};
+
+function printSummary(s: EpisodeState): void {
+  console.log(`Bölüm:   ${s.id}`);
+  console.log(`Konu:    ${s.input.topic} (${s.input.lang}, ${s.input.targetSec} sn, ${s.input.tier}, ${s.input.motionMode ?? "mixed"})`);
+  if (s.story) console.log(`Başlık:  ${s.story.title}`);
+  console.log(`Aşamalar: ${STAGES.map((st) => (s.done[st] ? `✓${st}` : `·${st}`)).join(" ")}`);
+  if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+  // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
+  const below = s.waitingFor === "preview" ? draftBelow(s) : [];
+  if (below.length) {
+    const scenes = below.map((b) => `${b.sceneId} (${b.worst === null ? "denetlenemedi" : `en kötü ${b.worst}/10`}${b.worst !== null && b.unreviewed ? `, ${b.unreviewed} kare denetlenemedi` : ""})`);
+    console.log(`  ${DRAFT_REVIEW.passAtLeast} barajını geçemeyen sahneler: ${scenes.join(", ")}`);
+  }
+  if (s.cast) {
+    for (const e of [...s.cast.characters, ...s.cast.locations]) {
+      const n = s.concept?.candidates[e.id]?.length ?? 0;
+      const sel = s.concept?.selected[e.id];
+      const idx = sel ? s.concept!.candidates[e.id]!.findIndex((c) => c.key === sel.key) : -1;
+      console.log(`  ${e.id} ${e.name}: ${n} aday${idx >= 0 ? `, seçili #${idx}` : ""}`);
+    }
+  }
+  if (s.shots) console.log(`Çekim:   ${s.shots.length} (${Object.keys(s.keyframes ?? {}).length} keyframe, ${Object.keys(s.clips ?? {}).length} klip)`);
+  const report = s.youtube?.report;
+  if (report) {
+    console.log(`Analiz:  ${report.scenes.length} sahne, ${report.cuts.length} kesim önerisi, ${report.candidates.length} Short adayı`);
+    for (const c of report.candidates) {
+      const parts = c.segments.map((p) => `${clock(p.fromMs)}–${clock(p.toMs)}`).join(", ");
+      const made = s.youtube!.shorts?.find((x) => x.candidate === c.id)?.episodeId;
+      console.log(`  ${c.id} [${c.score}/10] ${c.title} (${Math.round(c.durationMs / 1000)} sn: ${parts})${made ? ` → ${made}` : ""}`);
+    }
+    if (report.candidates.length) console.log(`  Short üret: pnpm ys episode shorts ${s.id} --candidates ${report.candidates[0]!.id}`);
+  }
+  const film = s.motionTimed ?? s.motionFilm;
+  if (film) {
+    const sec = (film.scenes.reduce((n, x) => n + x.beats, 0) * 60) / film.bpm;
+    console.log(`Film:    ${film.scenes.length} sahne, ${film.bpm} BPM, ${sec.toFixed(1)} sn; ritim: ${film.sections.map((x) => `${x.name} ${x.bars}`).join(" · ")}`);
+    for (const x of film.scenes) console.log(`  ${x.id} ${x.beats} vuruş ${x.transition}/${x.camera}${x.illustrative ? " [temsili veri]" : ""}: ${describeScene(x)}`);
+    for (const i of s.motionLint ?? []) console.log(`  ⚠ ${i.kind}${i.sceneId ? ` ${i.sceneId}` : ""} @${i.atSec}s: ${i.detail}`);
+  }
+  console.log(`Ajan maliyeti: $${s.agentCostUsd.toFixed(4)}`);
+  if (s.render) console.log(`Video:   ${s.render.path}`);
+}
+
+/**
+ * API'ye para ödemeden Remotion hattını uçtan uca dener: FFmpeg ile test görselleri ve ses üretir,
+ * sahte bir senaryo/çekim planı kurar, timeline + render aşamalarını gerçek olarak çalıştırır.
+ */
+export async function renderDemo(pipeline: EpisodePipeline, store: AssetStore): Promise<void> {
+  const tmp = await mkdtemp(join(tmpdir(), "ys-demo-"));
+  try {
+    const scenes = [
+      { id: "s1", text: "Bir zamanlar, sisli bir ormanın derinliklerinde küçük bir tilki yaşardı." },
+      { id: "s2", text: "Her sabah güneş doğarken, ağaçların arasından yeni bir macera ararken yola çıkardı." },
+    ];
+    const sources = ["testsrc2", "mandelbrot", "life=s=320x180:mold=10:ratio=0.5:death_color=#203040"];
+
+    const keyframes: EpisodeState["keyframes"] = {};
+    for (const [i, src] of sources.entries()) {
+      const out = join(tmp, `kf${i}.png`);
+      await run("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `${src}`, "-frames:v", "1", "-vf", "scale=1920:1080", out]);
+      const key = `demo/kf${i}.png`;
+      await store.put(key, new Uint8Array(await readFile(out)), "image/png");
+      keyframes[`shot${i}`] = { key, mimeType: "image/png" };
+    }
+
+    const voice: EpisodeState["voice"] = {};
+    for (const [i, scene] of scenes.entries()) {
+      const out = join(tmp, `v${i}.mp3`);
+      const durationSec = 4 + i;
+      await run("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", `sine=frequency=${330 + i * 110}:duration=${durationSec}`, "-q:a", "4", out]);
+      const key = `demo/voice-${scene.id}.mp3`;
+      await store.put(key, new Uint8Array(await readFile(out)), "audio/mpeg");
+      const durationMs = durationSec * 1000;
+      voice[scene.id] = { key, mimeType: "audio/mpeg", durationMs, words: estimateWordTimings(scene.text, durationMs), estimatedTiming: true };
+    }
+
+    const state = await pipeline.create({
+      topic: "render demo",
+      lang: "tr",
+      targetSec: 10,
+      tier: "ultra",
+      budgetUsd: 0,
+      aiClipRatio: 0,
+      width: 1920,
+      height: 1080,
+      fps: 30,
+    });
+    const s1End = 4000;
+    const total = s1End + 400 + 5000 + 400;
+    Object.assign(state, {
+      script: {
+        scenes: scenes.map((s) => ({ id: s.id, beatId: "b1", narration: s.text, visualIntent: "", emotion: "calm", location: "forest" })),
+      },
+      voice,
+      shots: [
+        { id: "shot0", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 2200, description: "", imagePrompt: "", motionPrompt: "", camera: "push_in" },
+        { id: "shot1", sceneId: "s1", kind: "still_motion", startMs: 2200, endMs: s1End + 400, description: "", imagePrompt: "", motionPrompt: "", camera: "pan_right" },
+        { id: "shot2", sceneId: "s2", kind: "still_motion", startMs: s1End + 400, endMs: total, description: "", imagePrompt: "", motionPrompt: "", camera: "pull_out" },
+      ],
+      keyframes,
+      clips: {},
+    } satisfies Partial<EpisodeState>);
+    // Kadro/konsept boş ve onaylı: API'siz demo hiçbir ajan ya da görsel çağrısı yapmadan render'a gider.
+    Object.assign(state, { cast: { characters: [], locations: [] }, concept: { candidates: {}, selected: {} } });
+    state.approvals = { script: "demo", concept: "demo" };
+    for (const st of ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips"] as const) state.done[st] = "demo";
+    await pipeline.save(state);
+
+    printSummary(await pipeline.run(state.id, { until: "render" }));
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+function parseStylePack(v: string | undefined): string {
+  if (!v) return STYLE_AUTO;
+  if (v === STYLE_AUTO || v === STYLE_CUSTOM || STYLE_PACK_IDS.includes(v)) return v;
+  throw new Error(`--style-pack auto|custom|${STYLE_PACK_IDS.join("|")}`);
+}
+
+/** Sayı bayrağı: "2,5" ya da "$5" gibi girdiler NaN olup bütçe tavanını kaldırıyordu. */
+export function positive(flag: string, v: string | number): number {
+  const n = Number(typeof v === "string" ? v.replace(",", ".") : v);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${flag} pozitif bir sayı olmalı (ör. 2.5)`);
+  return n;
+}

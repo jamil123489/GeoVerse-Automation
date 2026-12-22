@@ -1,0 +1,43 @@
+name: GeoVerse audience insights
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 9 * * 1"
+  push:
+    paths:
+      - "data/youtube-analytics.csv"
+      - "scripts/audience_insights.py"
+      - ".github/workflows/audience-insights.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geoverse-audience-insights
+  cancel-in-progress: true
+
+jobs:
+  analyse:
+    name: Analyse imported YouTube Studio metrics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Verify Python
+        run: python3 --version
+
+      - name: Build audience report
+        run: python3 scripts/audience_insights.py
+
+      - name: Retain report
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: geoverse-audience-insights-\${{ github.run_id }}
+          path: reports/audience-insights.md
+          if-no-files-found: error
+          retention-days: 30

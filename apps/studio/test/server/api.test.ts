@@ -1,0 +1,1298 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
+import { LocalizedError, msg } from "@ys/core/messages";
+import { JsonlLedger } from "@ys/media-gateway";
+import type { EpisodeInput, EpisodeState } from "@ys/pipeline/light";
+import { getJson, putJson } from "@ys/storage";
+import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
+
+vi.mock("server-only", () => ({}));
+vi.mock("node:child_process", async (orig) => ({ ...(await orig<object>()), spawn: (await import("./fakes.ts")).spawn }));
+vi.mock("@ys/media-gateway", async (orig) => ({
+  ...(await orig<object>()),
+  createProvidersFromEnv: (await import("./fakes.ts")).createProvidersFromEnv,
+}));
+
+const root = await vi.hoisted(async () => {
+  const { tempRoot } = await import("./fakes.ts");
+  const dir = tempRoot();
+  process.env.YS_ROOT = dir;
+  delete process.env.STORE;
+  delete process.env.LEDGER;
+  return dir;
+});
+
+const server = await import("../../src/lib/server.ts");
+const assets = await import("../../src/app/api/assets/[...key]/route.ts");
+const episodes = await import("../../src/app/api/episodes/route.ts");
+const episodeIndex = await import("../../src/app/api/episodes/index/route.ts");
+const episode = await import("../../src/app/api/episodes/[id]/route.ts");
+const action = await import("../../src/app/api/episodes/[id]/action/route.ts");
+const video = await import("../../src/app/api/episodes/[id]/video/route.ts");
+const timelineRoute = await import("../../src/app/api/episodes/[id]/timeline/route.ts");
+const renderAudit = await import("../../src/app/api/episodes/[id]/audit/route.ts");
+const sources = await import("../../src/app/api/episodes/[id]/sources/route.ts");
+const edits = await import("../../src/app/api/episodes/[id]/edits/route.ts");
+const archiveImages = await import("../../src/app/api/archive/[id]/image/route.ts");
+const estimate = await import("../../src/app/api/estimate/route.ts");
+const models = await import("../../src/app/api/settings/models/route.ts");
+const characters = await import("../../src/app/api/characters/route.ts");
+const mascot = await import("../../src/app/api/characters/mascot/route.ts");
+const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
+
+/** Karakter bankasına onaylı karakter koyar (kütüphane kimliği = anahtarın hash'i). */
+async function bankCharacter(id: string, name: string, identity: object = {}) {
+  const key = `library/vector/character/${id}.svg`;
+  await server.store().put(key, new TextEncoder().encode("<svg/>"), "image/svg+xml");
+  await putJson(server.store(), `${key}.json`, {
+    check: { kind: "character", name, recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+    identity: { name, description: "d", pack: "flat-explainer", artStyle: "a", lineStyle: "ink", episodes: [], ...identity },
+  });
+}
+
+const INPUT: EpisodeInput = { topic: "Fatih", lang: "tr", targetSec: 120, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 };
+
+async function saveEpisode(id: string, over: Partial<EpisodeState> = {}, input: Partial<EpisodeInput> = {}): Promise<EpisodeState> {
+  const state = { id, createdAt: "2026-10-31T09:00:00.000Z", input: { ...INPUT, ...input }, done: {}, agentCostUsd: 0, ...over } as EpisodeState;
+  await server.repo().save(state);
+  return state;
+}
+const load = (id: string) => server.repo().load(id);
+const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
+/** Türkçe tarayıcı: hata metinleri isteğin dilinde döner (İngilizcesi ayrı testte). */
+const TR = { "accept-language": "tr-TR,tr;q=0.9" };
+const post = (body: unknown, headers: Record<string, string> = TR) =>
+  new Request("http://localhost:3100/api", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+const act = (id: string, body: unknown) => action.POST(post(body), params({ id }));
+const lockOf = (id: string, pid: number) => putJson(server.store(), `episodes/${id}/run.lock.json`, { pid, host: hostname(), startedAt: "t" });
+const DEAD_PID = 2 ** 22 + 12345;
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+/** Stil aşaması süren (durum dosyasına göre "çalışıyor") bölüm; heartbeat verilen kadar önce. */
+const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
+  stats: { style: { startedAt: ago(heartbeatAgoMs) } },
+  heartbeatAt: ago(heartbeatAgoMs),
+});
+
+beforeEach(() => {
+  resetStudio();
+  registry.providers = [];
+  registry.skipped = [];
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("revisioned episode summaries and panel reads", () => {
+  it("includes canonical main/Short identities and the source revision in the shared shot payload", async () => {
+    const state = await saveEpisode("d-outputs", { render: { path: "legacy.mp4", at: "legacy-at" }, short: { path: "short.mp4", at: "short-at", exportId: "short-id", title: "Short", scenes: ["s1"], sec: 5 } });
+    const { exportIdentity, episodeRevision } = await import("@ys/pipeline/light");
+    const result = await (await episode.GET(new Request("http://localhost/api", { headers: { "x-ys-panel": "shots" } }), params({ id: state.id }))).json();
+    expect(result.outputVersions).toEqual({ main: exportIdentity(state.render!), short: "short-id" });
+    expect(result.sourceRevision).toBe(episodeRevision(state)); expect(result.state.short.exportId).toBe("short-id");
+  });
+  it("combines style and approval queue filters without starting generation or modifying state", async () => {
+    const state = await saveEpisode("c-queue", { done: { style: "t", story: "t", script: "t" } }, { topic: "Queue test", stylePack: "flat-explainer" });
+    const get = vi.spyOn(server.store(), "get");
+    const response = await episodes.GET(new Request("http://localhost/api/episodes?q=Queue&style=flat-explainer&queue=script&sort=oldest"));
+    expect((await response.json()).episodes.map((e: EpisodeState) => e.id)).toEqual([state.id]);
+    expect(get.mock.calls.some(([key]) => key.endsWith("/state.json"))).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+    expect((await episodes.GET(new Request("http://localhost/api/episodes?queue=invalid"))).status).toBe(400);
+    expect(await load(state.id)).toEqual(state);
+  });
+  it("updates live progress estimates without changing or reloading the source revision", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.UTC(2026, 10, 16, 12, 0, 10); vi.setSystemTime(now);
+    try {
+      const scene = { id: "s1", beatId: "b", narration: "Speech", emotion: "calm", visualIntent: "", location: "room" };
+      await saveEpisode("progress-clock", { stats: { voice: { startedAt: new Date(now - 2000).toISOString() } }, heartbeatAt: new Date(now).toISOString(),
+        script: { scenes: [scene, { ...scene, id: "s2" }] }, voice: { s1: { key: "voice", mimeType: "audio/wav", durationMs: 1000, words: [], estimatedTiming: false } } });
+      const request = () => episode.GET(new Request("http://localhost/api", { headers: { "x-ys-status": "1" } }), params({ id: "progress-clock" }));
+      const first = await (await request()).json(); expect(first.progress.etaSec).toBe(2);
+      vi.setSystemTime(now + 8000);
+      const next = await (await request()).json(); expect(next.revision).toBe(first.revision); expect(next.progress.etaSec).toBe(10);
+    } finally { vi.useRealTimers(); }
+  });
+  it("returns a bounded warm status without parsing state and binds it to the actual panel response", async () => {
+    const id = "summary-heavy";
+    await saveEpisode(id, { done: { voice: "t" }, timeline: { vectorAssets: { svg: "x".repeat(500_000) } } as any,
+      script: { scenes: [{ id: "s1", beatId: "b", narration: "Narration", emotion: "calm", visualIntent: "", location: "room" }] },
+      shots: [{ id: "sh1", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 1000, description: "Description", imagePrompt: "", motionPrompt: "", camera: "static", vector: { layers: [], texts: [], large: "x".repeat(200_000) } as any }] }, { topic: "t".repeat(100_000) });
+    const read = vi.spyOn(server.store(), "get");
+    const headers = { "x-ys-status": "1", "x-ys-panel": "script" };
+    const status = await episode.GET(new Request("http://localhost/api", { headers }), params({ id }));
+    const text = await status.text(), compact = JSON.parse(text);
+    expect(text.length).toBeLessThan(25 * 1024); expect(compact.summary.counts.shots).toBe(1);
+    expect(read.mock.calls.some(([key]) => key.endsWith("/state.json"))).toBe(false);
+    const detail = await (await episode.GET(new Request("http://localhost/api", { headers: { "x-ys-panel": "script" } }), params({ id }))).json();
+    expect(detail.revision).toBe(compact.revision); expect(detail.state.script.scenes[0].narration).toBe("Narration");
+    expect(detail.state.shots).toBeUndefined(); expect(detail.counts.shots).toBe(1); expect(detail.state.timeline).toBeUndefined();
+    const shots = await (await episode.GET(new Request("http://localhost/api", { headers: { "x-ys-panel": "shots" } }), params({ id }))).json();
+    expect(shots.state.shots[0].vector).toBeUndefined(); expect(shots.state.shots[0].description).toBe("Description");
+    const oldRevision = compact.revision;
+    await server.ledger().record({ at: "now", providerId: "local", capability: "tts", estimateMicros: 1, cacheHit: false, requestHash: "h", episodeId: id });
+    const changed = await (await episode.GET(new Request("http://localhost/api", { headers }), params({ id }))).json();
+    expect(changed.revision).not.toBe(oldRevision);
+    const missing = await episode.GET(new Request("http://localhost/api", { headers }), params({ id: "missing-summary" })); expect(missing.status).toBe(404);
+    vi.spyOn(server.repo(), "summary").mockRejectedValueOnce(new Error("injected metadata failure"));
+    expect((await episode.GET(new Request("http://localhost/api", { headers }), params({ id }))).status).toBe(500);
+  });
+
+  it("paginates/filter/sorts list queries while retaining the legacy array response", async () => {
+    for (const id of ["page-a", "page-b", "page-c"]) await saveEpisode(id, {}, { topic: id, series: id === "page-c" ? undefined : "Series" });
+    const request = (q: string) => episodes.GET(new Request(`http://localhost/api/episodes?${q}`));
+    const page = await (await request("limit=1&offset=1&sort=oldest&series=series")).json();
+    expect(page.total).toBe(2); expect(page.episodes[0].id).toBe("page-b");
+    expect((await (await request("q=page-c&status=idle")).json()).total).toBe(1);
+    expect((await (await request("series=-&q=page-")).json()).total).toBe(1);
+    for (const q of ["limit=0", "limit=101", "limit=1.5", "offset=-1", "offset=x", "status=invalid"]) expect((await request(q)).status).toBe(400);
+    expect(Array.isArray(await (await request("")).json())).toBe(true);
+    expect(Array.isArray(await (await episodes.GET()).json())).toBe(true);
+  });
+
+  it("rebuilds only the derived index and discloses unreadable records", async () => {
+    const original = await saveEpisode("rebuild-good");
+    await server.store().put("episodes/rebuild-good/summary.json", new TextEncoder().encode("bad"), "application/json");
+    await server.store().put("episodes/rebuild-bad/state.json", new TextEncoder().encode("bad"), "application/json");
+    expect((await episodeIndex.POST(post({}))).status).toBe(400);
+    expect((await episodeIndex.POST(post(null))).status).toBe(400);
+    const result = await (await episodeIndex.POST(post({ rebuild: true }))).json();
+    expect(result.notices).toEqual([{ id: "rebuild-bad", reason: "unreadable" }]);
+    expect(await load("rebuild-good")).toEqual(original); expect(spawn).not.toHaveBeenCalled();
+    await server.store().delete("episodes/rebuild-bad/state.json");
+    vi.spyOn(server.repo(), "summaries").mockRejectedValueOnce(new Error("index denied"));
+    expect((await episodeIndex.POST(post({ rebuild: true }))).status).toBe(500);
+  });
+});
+
+describe("narration impact and revision API", () => {
+  it("bounds preview requests and estimates a reviewed vector edit with an available voice provider", async () => {
+    registry.providers = [fakeProvider({ id: "fake:tts" }), fakeProvider({ id: "fake:image", capabilities: ["t2i", "i2i_multiref"], price: { unit: "per_output", usd: .03 } })];
+    const id = "bounded-edit"; await saveEpisode(id, { script: { scenes: [{ id: "s1", beatId: "b", narration: "Old text", visualIntent: "", emotion: "", location: "" }] } }, { motionMode: "vector", music: false, sfx: false });
+    for (const body of [null, {}, { type: "undo-preview", editId: 1 }]) expect((await edits.POST(post(body), params({ id }))).status).toBe(400);
+    expect((await edits.POST(new Request("http://localhost/", { method: "POST", body: "x".repeat(96001) }), params({ id }))).status).toBe(400);
+    expect((await edits.POST(post({ type: "preview", sceneId: "missing", narration: "New" }), params({ id }))).status).toBe(400);
+    const response = await edits.POST(post({ type: "preview", sceneId: "s1", narration: "New text" }), params({ id }));
+    expect((await response.json()).estimatedUsd).toBeTypeOf("number"); expect(spawn).not.toHaveBeenCalled();
+  });
+  it("previews without mutation, binds application to reviewed state and restores a saved revision", async () => {
+    const id = "reviewed-edit", original = await saveEpisode(id, { script: { scenes: [{ id: "s1", beatId: "b", narration: "Old narration", visualIntent: "", emotion: "", location: "" }] }, done: { voice: "t", render: "t" }, voice: { s1: { key: "old.mp3", mimeType: "audio/mpeg", durationMs: 4000, words: [], estimatedTiming: false } }, render: { path: "old.mp4", at: "old", exportId: "old-export" } });
+    const res = await edits.POST(post({ type: "preview", sceneId: "s1", narration: "New narration" }), params({ id }));
+    expect(res.status).toBe(200); const preview = await res.json(); expect(preview.regenerateVoice).toEqual(["s1"]);
+    expect(await load(id)).toEqual(original); expect(spawn).not.toHaveBeenCalled();
+    expect((await act(id, { type: "edit-narration", sceneId: "s1", narration: "New narration", fingerprint: preview.fingerprint })).status).toBe(200);
+    const changed = await load(id); expect(changed.narrationEdit).toBeDefined(); expect(changed.done.voice).toBeUndefined(); expect(changed.render).toEqual(original.render);
+    expect((await act(id, { type: "edit-narration", sceneId: "s1", narration: "Other", fingerprint: preview.fingerprint })).status).toBe(400);
+    const undo = await (await edits.POST(post({ type: "undo-preview", editId: changed.narrationEdit!.id }), params({ id }))).json();
+    expect(undo.before).toBeUndefined(); expect(undo.narration).toBe("Old narration");
+    expect((await act(id, { type: "undo-narration-edit", editId: undo.editId, fingerprint: undo.fingerprint })).status).toBe(200);
+    expect(await load(id)).toEqual(original); expect(spawn).not.toHaveBeenCalled();
+  });
+  it("rejects malformed previews and running producer edits", async () => {
+    const id = "bad-edit"; await saveEpisode(id);
+    expect((await edits.POST(post({ type: "preview", sceneId: "s", narration: 42 }), params({ id }))).status).toBe(400);
+    expect((await edits.POST(post({ type: "preview", sceneId: "s", narration: "New" }), params({ id: ".." }))).status).toBe(400);
+    await lockOf(id, process.pid);
+    expect((await edits.POST(post({ type: "preview", sceneId: "s", narration: "New" }), params({ id }))).status).toBe(400);
+    expect((await act(id, { type: "edit-narration", sceneId: "s", narration: "New" })).status).toBe(400);
+  });
+});
+
+describe("archive image actions and source register", () => {
+  const candidate = { id: `nasa-${"b".repeat(24)}`, provider: "nasa" as const, title: "Apollo 11", creator: "NASA", date: "1969", sourceId: "apollo", sourceUrl: "https://images.nasa.gov/details/apollo", imageUrl: "https://images-assets.nasa.gov/image/apollo.jpg" };
+  it("rejects unknown shots even if releasing producer ownership encounters an I/O error", async () => {
+    const id = "archive-missing-shot"; await saveEpisode(id);
+    const storage = server.store(), compare = storage.compareAndSwap!.bind(storage);
+    vi.spyOn(storage, "compareAndSwap").mockImplementation(async (key, expected, bytes, mime) => { if (new TextDecoder().decode(bytes) === "null") throw new Error("Release unavailable"); return compare(key, expected, bytes, mime); });
+    expect((await act(id, { type: "use-archive", shotId: "missing", candidateId: candidate.id })).status).toBe(400); expect(spawn).not.toHaveBeenCalled();
+  });
+  it("keeps missing source/audit artifacts distinct from load failures", async () => {
+    const id = "missing-artifact"; await saveEpisode(id);
+    expect((await sources.GET(new Request("http://localhost/"), params({ id }))).status).toBe(404);
+    expect((await sources.GET(new Request("http://localhost/"), params({ id: "missing-episode" }))).status).toBe(400);
+    await saveEpisode(id, { render: { path: "video", at: "t", audit: { status: "complete", at: "t", findingsCount: 0, findings: [], checks: [], reportKey: `episodes/${id}/render-audits/missing.json` } } });
+    expect((await renderAudit.GET(new Request("http://localhost/"), params({ id }))).status).toBe(404);
+    expect((await renderAudit.GET(new Request("http://localhost/"), params({ id: "missing-episode" }))).status).toBe(400);
+  });
+  it("validates export targets and starts an explicit style comparison only with a frozen reference", async () => {
+    const id = "export-actions"; await saveEpisode(id);
+    expect((await act(id, { type: "audit-render", target: "other" })).status).toBe(400);
+    expect((await act(id, { type: "audit-render", target: "short" })).status).toBe(400);
+    expect((await act(id, { type: "compare-style" })).status).toBe(400);
+    const profile = { version: 1 as const, sha256: "a".repeat(64), width: 1, height: 1, sampledPixels: 1, palette: [{ color: "#ffffff", share: 1 }], tone: { p10: 1, median: 1, p90: 1, darkShare: 0, lightShare: 1 }, contrastSpan: 0, edgeDensity: 0 };
+    await saveEpisode(id, { render: { path: "video", at: "t", styleReference: { key: "reference.jpg", profile } } });
+    expect((await act(id, { type: "compare-style" })).status).toBe(400);
+    await saveEpisode(id, { render: { path: "video", at: "t", styleReference: { key: "reference.jpg", profile }, styleSampling: { eligible: 0, excludedArchive: 0, samples: [] } } });
+    expect((await act(id, { type: "compare-style" })).status).toBe(200); expect(lastChild().args).toContain("compare-style");
+    lastChild().emit("exit", 0);
+    await saveEpisode(id, { render: { path: "video", at: "t", auditRanges: [{ id: "shot", startSec: 0, endSec: 1 }] } });
+    expect((await act(id, { type: "audit-render" })).status).toBe(200);
+  });
+  it("attaches a cached archive image under the episode lock and restores its generated frame", async () => {
+    const key = "assets/archive/photo.jpg";
+    const image = { key, mimeType: "image/jpeg" as const, source: candidate, width: 2, height: 2, originalSha256: "hash", downloadedAt: "t" };
+    await server.store().put(key, new Uint8Array([1, 2, 3]), "image/jpeg");
+    await putJson(server.store(), `library/archive/items/${candidate.id}.json`, candidate);
+    await putJson(server.store(), `library/archive/imports/${candidate.id}.json`, image);
+    await saveEpisode("archive-test", { shots: [{ id: "shot", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 4000, description: "space", imagePrompt: "", motionPrompt: "", camera: "static" }], keyframes: { shot: { key: "original.png", mimeType: "image/png" } }, done: { timeline: "t", render: "t" } });
+    expect((await act("archive-test", { type: "use-archive", shotId: "shot", candidateId: candidate.id })).status).toBe(200);
+    const selected = await load("archive-test");
+    expect(selected.archives?.shot).toEqual(image);
+    expect(selected.done.render).toBeUndefined();
+    expect(selected.keyframes?.shot?.key).toBe("original.png");
+    expect((await act("archive-test", { type: "remove-archive", shotId: "shot" })).status).toBe(200);
+    expect((await load("archive-test")).archives?.shot).toBeUndefined();
+    const preview = await archiveImages.GET(new Request("http://localhost/api/archive/x/image"), params({ id: candidate.id }));
+    expect(preview.status).toBe(200);
+    expect(new Uint8Array(await preview.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  });
+  it("downloads the successful render's sources rather than pending choices", async () => {
+    await saveEpisode("archive-test", { render: { path: "main.mp4", at: "render-t", archiveSources: [{ shotId: "shot", key: "used.jpg", source: candidate }] } });
+    const response = await sources.GET(new Request("http://localhost/api/episodes/archive-test/sources"), params({ id: "archive-test" }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect((await response.json()).images).toEqual([{ shotId: "shot", key: "used.jpg", source: candidate }]);
+    expect((await sources.GET(new Request("http://localhost"), params({ id: ".." }))).status).toBe(400);
+  });
+});
+
+describe("episode rendered-video audit", () => {
+  it("starts voice-only analysis through a distinct job", async () => {
+    await saveEpisode("voice-audit-test");
+    expect((await act("voice-audit-test", { type: "audit-voice" })).status).toBe(200);
+    expect(lastChild().args.slice(-3)).toEqual(["episode", "audit-voice", "voice-audit-test"]);
+  });
+  it("starts an explicit script-only rewrite job rather than generation/render continuation", async () => {
+    await saveEpisode("rewrite-test");
+    expect((await act("rewrite-test", { type: "rewrite-script" })).status).toBe(200);
+    expect(lastChild().args.slice(-3)).toEqual(["episode", "rewrite-script", "rewrite-test"]);
+  });
+  it("starts a Short-only audit and downloads its distinct report", async () => {
+    const key = "episodes/short-audit/render-audits/short-report.json";
+    await putJson(server.store(), key, { target: "short" });
+    await saveEpisode("short-audit", { short: { path: "short.mp4", at: "t", title: "Short", sec: 6, scenes: [], audit: { status: "complete", at: "a", findingsCount: 0, findings: [], checks: [], reportKey: key } } });
+    const downloaded = await renderAudit.GET(new Request("http://localhost/api/episodes/short-audit/audit?short"), params({ id: "short-audit" }));
+    expect(await downloaded.json()).toEqual({ target: "short" });
+    expect(downloaded.headers.get("content-disposition")).toContain("short-audit.short.audit.json");
+    expect((await act("short-audit", { type: "audit-render", target: "short" })).status).toBe(200);
+    expect(lastChild().args.slice(-4)).toEqual(["episode", "audit", "short-audit", "--short"]);
+  });
+  it("starts a free audit job on an old export, without requesting a rerender", async () => {
+    const timeline = Timeline.parse({ episodeId: "audit-test", lang: "en", fps: 30, width: 1920, height: 1080, durationInFrames: 120, visuals: [], audio: [] });
+    await saveEpisode("audit-test", { render: { path: "main.mp4", at: "t" }, timeline });
+    expect((await act("audit-test", { type: "audit-render" })).status).toBe(200);
+    expect(lastChild().args.slice(-3)).toEqual(["episode", "audit", "audit-test"]);
+  });
+
+  it("rejects an audit without a render or while an episode is locked", async () => {
+    await saveEpisode("audit-test");
+    expect((await act("audit-test", { type: "audit-render" })).status).toBe(400);
+    await lockOf("audit-test", process.pid);
+    const locked = await act("audit-test", { type: "audit-render" });
+    expect(locked.status).toBe(400);
+    expect(await locked.json()).toEqual({ error: "Önce çalışan iş bitmeli" });
+  });
+
+  it("downloads only the current episode's report, without immutable caching", async () => {
+    const key = "episodes/audit-test/render-audits/abc-123.json";
+    await putJson(server.store(), key, { findings: ["evidence"] });
+    const state = await saveEpisode("audit-test", { render: { path: "main.mp4", at: "t", audit: { status: "complete", at: "now", findingsCount: 1, findings: [], checks: [], reportKey: key } } });
+    const request = () => new Request("http://localhost/api/episodes/audit-test/audit");
+    const response = await renderAudit.GET(request(), params({ id: state.id }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ findings: ["evidence"] });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("content-disposition")).toContain("audit-test.audit.json");
+    state.render!.audit!.reportKey = "episodes/another/render-audits/abc-123.json";
+    await server.repo().save(state);
+    expect((await renderAudit.GET(request(), params({ id: state.id }))).status).toBe(404);
+  });
+
+  it("returns missing-report and invalid-id errors explicitly", async () => {
+    await saveEpisode("audit-test", { render: { path: "main.mp4", at: "t" } });
+    const req = new Request("http://localhost/api/episodes/audit-test/audit");
+    expect((await renderAudit.GET(req, params({ id: "audit-test" }))).status).toBe(404);
+    expect((await renderAudit.GET(req, params({ id: ".." }))).status).toBe(400);
+  });
+});
+
+describe("GET /api/styles/[pack]/sample", () => {
+  const get = (pack: string, query: string) => styleSample.GET(new Request(`http://x/api/styles/${pack}/sample${query}`), params({ pack }));
+
+  it("bilinmeyen paket ya da tür, dizinde olmayan ya da silinmiş örnek 404", async () => {
+    expect((await get("yok", "?kind=character")).status).toBe(404);
+    expect((await get("noir", "?kind=prop")).status).toBe(404);
+    expect((await get("noir", "")).status).toBe(404);
+    expect((await get("noir", "?kind=character")).status).toBe(404);
+    await putJson(server.store(), "library/style-samples.json", { noir: { character: "library/vector/character/silinmis.svg", source: "drawn", at: "t" } });
+    expect((await get("noir", "?kind=character")).status).toBe(404);
+    expect((await get("noir", "?kind=background")).status).toBe(404);
+  });
+
+  it("örneği temizleyip paketin çizgi stiliyle, kum havuzu başlıklarıyla sunar; anahtar dizinden okunur", async () => {
+    const key = "library/vector/character/n.svg";
+    await server.store().put(key, new TextEncoder().encode('<svg viewBox="0 0 10 10"><script>x()</script><rect width="5" height="5" stroke="#000000" stroke-width="2"/></svg>'), "image/svg+xml");
+    await putJson(server.store(), "library/style-samples.json", { noir: { character: key, source: "drawn", at: "t" } });
+    // İstemcinin verdiği v= başka bir yol olsa da dizindeki anahtar kullanılır.
+    const res = await get("noir", "?kind=character&v=episodes%2Fx%2Fstate.json");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    const svg = await res.text();
+    expect(svg).not.toContain("script");
+    // Kara film paketinin çizgi stili mürekkep: koyu kontur siyah ve kalın.
+    expect(svg).toContain('stroke="#111014"');
+    expect(svg).toContain('stroke-width="3.0"');
+  });
+});
+
+describe("GET /api/assets/[...key]", () => {
+  it("yalnız assets/ ve library/ köklerinden; ayraç, nokta ile başlama ve boş parça yasak", async () => {
+    for (const key of [["episodes", "e1", "state.json"], [], ["assets", "..", "x.png"], ["assets", ".gizli"], ["assets", ""], ["assets", "a/b.png"], ["assets", "a\\b.png"], ["library", "a\0b"]]) {
+      const res = await assets.GET(new Request("http://x"), params({ key }));
+      expect(res.status, key.join("/")).toBe(403);
+    }
+  });
+
+  it("depodaki varlığı türü ve kalıcı önbellek başlıklarıyla sunar; olmayan 404", async () => {
+    await server.store().put("assets/ab/c.PNG", new Uint8Array([1, 2, 3]), "image/png");
+    await server.store().put("library/vector/x.svg", new TextEncoder().encode("<svg/>"), "image/svg+xml");
+    await server.store().put("assets/ab/bilinmez.xyz", new Uint8Array([9]), "application/octet-stream");
+
+    const png = await assets.GET(new Request("http://x"), params({ key: ["assets", "ab", "c.PNG"] }));
+    expect(png.status).toBe(200);
+    expect(png.headers.get("content-type")).toBe("image/png");
+    expect(png.headers.get("cache-control")).toContain("immutable");
+    expect(new Uint8Array(await png.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+
+    const svg = await assets.GET(new Request("http://x"), params({ key: ["library", "vector", "x.svg"] }));
+    expect(svg.headers.get("content-type")).toBe("image/svg+xml");
+    // Model SVG'si doğrudan açılsa bile betik çalışmaz.
+    expect(svg.headers.get("content-security-policy")).toContain("sandbox");
+    expect(svg.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const other = await assets.GET(new Request("http://x"), params({ key: ["assets", "ab", "bilinmez.xyz"] }));
+    expect(other.headers.get("content-type")).toBe("application/octet-stream");
+
+    expect((await assets.GET(new Request("http://x"), params({ key: ["assets", "yok.png"] }))).status).toBe(404);
+  });
+
+  it("oynatıcı için yazı tiplerini video paketinin kurulu dosyasından sunar; bilinmeyen ya da kurulu olmayan 404, başka okuma hatası yukarı çıkar", async () => {
+    const { fontAsset, TYPOGRAPHY_PAIRS } = await import("@ys/core/typography");
+    const face = TYPOGRAPHY_PAIRS.clear.body;
+    const file = fontAsset(face, "latin-ext");
+    // Kök (YS_ROOT) geçici klasör: kurulu paketin yeri orada taklit edilir.
+    const dir = join(root, "packages", "video", "node_modules", "@fontsource", face.id, "files");
+    expect((await assets.GET(new Request("http://x"), params({ key: file.split("/") }))).status).toBe(404);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, file.slice("typography/".length)), new Uint8Array([7, 7, 7]));
+    const font = await assets.GET(new Request("http://x"), params({ key: file.split("/") }));
+    expect(font.status).toBe(200);
+    expect(font.headers.get("content-type")).toBe("font/woff");
+    expect([...new Uint8Array(await font.arrayBuffer())]).toEqual([7, 7, 7]);
+    // Yalnız bilinen yazı tipi dosyaları; yol kaçışı yine yasak.
+    expect((await assets.GET(new Request("http://x"), params({ key: ["typography", "yok.woff"] }))).status).toBe(404);
+    expect((await assets.GET(new Request("http://x"), params({ key: ["typography", "..", "x.woff"] }))).status).toBe(403);
+    // Dosya yerine klasör (EISDIR): "yok" sayılmaz, hata gizlenmez.
+    const other = fontAsset(face, "latin");
+    mkdirSync(join(dir, other.slice("typography/".length)), { recursive: true });
+    await expect(assets.GET(new Request("http://x"), params({ key: other.split("/") }))).rejects.toThrow();
+  });
+
+  it("Range: ses ve klipte ileri sarma için kısmi yanıt", async () => {
+    const bytes = Uint8Array.from({ length: 100 }, (_, i) => i);
+    await server.store().put("assets/ab/ses.wav", bytes, "audio/wav");
+    const get = (range?: string) => assets.GET(new Request("http://x", range ? { headers: { range } } : {}), params({ key: ["assets", "ab", "ses.wav"] }));
+    const whole = await get();
+    expect(whole.status).toBe(200);
+    expect(whole.headers.get("accept-ranges")).toBe("bytes");
+    expect(whole.headers.get("content-type")).toBe("audio/wav");
+    const part = await get("bytes=10-19");
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 10-19/100");
+    expect([...new Uint8Array(await part.arrayBuffer())]).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect((await get("bytes=95-")).headers.get("content-range")).toBe("bytes 95-99/100");
+    expect((await get("bytes=90-500")).headers.get("content-range")).toBe("bytes 90-99/100");
+    const tail = await get("bytes=-3");
+    expect(tail.headers.get("content-range")).toBe("bytes 97-99/100");
+    expect([...new Uint8Array(await tail.arrayBuffer())]).toEqual([97, 98, 99]);
+    expect((await get("bytes=-500")).headers.get("content-range")).toBe("bytes 0-99/100");
+    // Boş ya da tanınmayan aralık tüm dosya; boyut dışı 416.
+    for (const r of ["bytes=-", "items=0-1", "bytes=1-2,5-6"]) expect((await get(r)).status, r).toBe(200);
+    for (const r of ["bytes=100-", "bytes=20-10"]) {
+      const res = await get(r);
+      expect(res.status, r).toBe(416);
+      expect(res.headers.get("content-range")).toBe("bytes */100");
+    }
+  });
+});
+
+describe("GET /api/episodes/[id]/timeline", () => {
+  const timeline = Timeline.parse({ episodeId: "t1", lang: "tr", fps: 30, width: 1920, height: 1080, durationInFrames: 60, visuals: [], audio: [], captions: [{ text: "merhaba", startMs: 0, endMs: 900 }] });
+  const get = (id: string, headers: Record<string, string> = TR) => timelineRoute.GET(new Request("http://x", { headers }), params({ id }));
+
+  it("render'ın gördüğü zaman çizelgesi: altyazı gömülmeyecekse altyazısız", async () => {
+    await saveEpisode("t1", { timeline });
+    const res = await get("t1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual(timeline);
+    await saveEpisode("t2", { timeline }, { captions: false });
+    expect((await (await get("t2")).json()).captions).toEqual([]);
+  });
+
+  it("geçersiz kimlik 400, olmayan bölüm 404, zaman çizelgesi yoksa 404, başka hata 500", async () => {
+    expect((await get("../x")).status).toBe(400);
+    const missing = await get("yok", { "accept-language": "en" });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "Episode not found: yok" });
+    await saveEpisode("t3");
+    const none = await get("t3");
+    expect(none.status).toBe(404);
+    expect(await none.json()).toEqual({ error: "Zaman çizelgesi yok (önce çekimler ve sesler hazırlanmalı)" });
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk okunamadı"));
+    expect((await get("t3")).status).toBe(500);
+  });
+});
+
+describe("/api/episodes", () => {
+  it("GET bölüm özetlerini listeler", async () => {
+    await saveEpisode("e-liste", { story: { title: "Başlık" } as EpisodeState["story"], done: { style: "t" }, waitingFor: "script", render: { path: "x.mp4" } as EpisodeState["render"] });
+    await saveEpisode("e-bos", { createdAt: "2026-10-30T00:00:00.000Z" } as Partial<EpisodeState>);
+    const list = (await (await episodes.GET()).json()) as { id: string }[];
+    expect(list).toEqual(
+      expect.arrayContaining([
+        { id: "e-liste", createdAt: "2026-10-31T09:00:00.000Z", topic: "Fatih", title: "Başlık", lang: "tr", done: ["style"], waitingFor: "script", hasVideo: true },
+        { id: "e-bos", createdAt: "2026-10-30T00:00:00.000Z", topic: "Fatih", lang: "tr", done: [], hasVideo: false },
+      ]),
+    );
+  });
+
+  it("GET listing retains no timelines while the stored state stays complete", async () => {
+    const timeline = { vectorAssets: { svg: "x".repeat(256_000) } } as unknown as EpisodeState["timeline"];
+    await saveEpisode("e-list-heavy", { timeline });
+    const reads = vi.spyOn(server.store(), "get");
+    const response = await episodes.GET();
+    expect(response.status).toBe(200);
+    expect(reads.mock.calls.some(([key]) => key.endsWith("/state.json"))).toBe(false);
+    expect((await load("e-list-heavy")).timeline).toEqual(timeline);
+  });
+
+  it("POST doğrulama hataları 400", async () => {
+    const bad: [object, string][] = [
+      [{}, "Konu gerekli"],
+      [{ topic: "  " }, "Konu gerekli"],
+      [{ topic: "x", minutes: 0.1 }, "Süre 0,5–30 dk olmalı"],
+      [{ topic: "x", minutes: "abc" }, "Süre 0,5–30 dk olmalı"],
+      [{ topic: "x", minutes: 31 }, "Süre 0,5–30 dk olmalı"],
+      [{ topic: "x", budgetUsd: 0 }, "Bütçe pozitif olmalı"],
+      [{ topic: "x", budgetUsd: "abc" }, "Bütçe pozitif olmalı"],
+    ];
+    for (const [body, error] of bad) {
+      const res = await episodes.POST(post(body));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error });
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("POST varsayılanlarla bölümü kaydeder ve senaryo işini başlatır", async () => {
+    const res = await episodes.POST(post({ topic: "  Kuşatma  ", lang: "türkçe", motionMode: "uçan", tier: "yok", styleHint: "   ", lineStyle: "", stylePack: "yok-boyle" }));
+    const { id } = (await res.json()) as { id: string };
+    const s = await load(id);
+    expect(s.input).toMatchObject({
+      topic: "Kuşatma",
+      lang: "tr",
+      targetSec: 180,
+      tier: "standard",
+      motionMode: "animated",
+      budgetUsd: 20,
+      qa: true,
+      realism: true,
+      captions: true,
+      sfx: true,
+      reverseViews: true,
+      setDressing: true,
+      music: true,
+      short: true,
+      stylePack: "auto",
+      width: 1920,
+      height: 1080,
+      autoApprove: false,
+    });
+    expect(s.input.voiceId).toBeUndefined();
+    expect(s.input.styleHint).toBeUndefined();
+    expect(s.input.lineStyle).toBeUndefined();
+    expect(s.input.series).toBeUndefined();
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", id, "--until", "script"]);
+    expect(server.getJob(id)?.label).toBe("job.script");
+  });
+
+  it("POST tüm seçenekleri uygular", async () => {
+    const res = await episodes.POST(
+      post({
+        topic: "Dikey",
+        lang: "en-US",
+        minutes: 1.5,
+        budgetUsd: 7,
+        tier: "premium",
+        motionMode: "vector",
+        voiceId: "v1",
+        styleHint: "x".repeat(400),
+        vertical: true,
+        qa: false,
+        realism: false,
+        captions: false,
+        sfx: false,
+        reverseViews: false,
+        setDressing: false,
+        world: true,
+        music: false,
+        short: false,
+        lineStyle: "ink",
+        stylePack: STYLE_PACK_IDS[0],
+        series: "  Osmanlı   Tarihi ",
+      }),
+    );
+    const s = await load(((await res.json()) as { id: string }).id);
+    expect(s.input).toMatchObject({ lang: "en-US", targetSec: 90, budgetUsd: 7, tier: "premium", motionMode: "vector", voiceId: "v1", qa: false, realism: false, captions: false, sfx: false, reverseViews: false, setDressing: false, world: true, music: false, short: false, lineStyle: "ink", stylePack: STYLE_PACK_IDS[0], width: 1080, height: 1920 });
+    expect(s.input.styleHint).toHaveLength(300);
+    expect(s.input.series).toBe("Osmanlı Tarihi");
+
+    // 3D sahne yalnız vektör modunda.
+    const still = await episodes.POST(post({ topic: "Resim", motionMode: "still", world: true }));
+    expect((await load(((await still.json()) as { id: string }).id)).input.world).toBeUndefined();
+
+    const custom = await episodes.POST(post({ topic: "Özel", stylePack: STYLE_CUSTOM, lineStyle: "bilinmez", voiceId: "" }));
+    const c = await load(((await custom.json()) as { id: string }).id);
+    expect(c.input.stylePack).toBe(STYLE_CUSTOM);
+    expect(c.input.lineStyle).toBeUndefined();
+    expect(c.input.voiceId).toBeUndefined();
+  });
+});
+
+describe("/api/characters", () => {
+  const HOST = "a".repeat(32);
+
+  it("GET bankadaki karakterleri ve banka işinin durumunu verir", async () => {
+    await bankCharacter(HOST, "Ada", { role: "sunucu" });
+    const body = (await (await characters.GET()).json()) as { characters: { id: string; role: string }[]; job: unknown };
+    expect(body.characters).toEqual([expect.objectContaining({ id: HOST, role: "sunucu", mascotOf: [] })]);
+    expect(body.job).toBeNull();
+  });
+
+  it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {
+    for (const [body, error] of [
+      [{ name: "A" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+      [{ name: 5, description: "d" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+      [{ name: "A", description: "d", pack: "yok" }, "Bilinmeyen stil paketi: yok"],
+      [{ name: "A", description: "d", pack: "flat-explainer", lineStyle: "kalın" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+    ] as const) {
+      const res = await characters.POST(post(body));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error });
+    }
+    const ok = await characters.POST(post({ name: " Ada ", description: " host ", pack: "flat-explainer", lineStyle: "ink", role: "sunucu", reference: "" }));
+    expect(ok.status).toBe(200);
+    expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Ada", "--desc", "host", "--pack", "flat-explainer", "--line", "ink", "--role", "sunucu"]);
+    expect(server.getJob("character-bank")?.label).toBe("job.bankAdd");
+    const busy = await characters.POST(post({ name: "B", description: "d", pack: "flat-explainer" }));
+    expect(busy.status).toBe(409);
+  });
+
+  it("maskot ekler ve çıkarır; bilinmeyen karakter 400", async () => {
+    await bankCharacter(HOST, "Ada");
+    expect((await mascot.POST(post({ id: HOST, series: "Bilim" }))).status).toBe(200);
+    expect(((await (await characters.GET()).json()) as { characters: { mascotOf: string[] }[] }).characters[0]!.mascotOf).toEqual(["Bilim"]);
+    expect((await mascot.POST(post({ id: HOST, series: "bilim", on: false }))).status).toBe(200);
+    expect(((await (await characters.GET()).json()) as { characters: { mascotOf: string[] }[] }).characters[0]!.mascotOf).toEqual([]);
+    const bad = await mascot.POST(post({}));
+    expect(bad.status).toBe(400);
+  });
+
+  it("bölüm açarken bankadan seçim: bölüm karakterin stiline geçer; geçersiz seçim 400", async () => {
+    await bankCharacter(HOST, "Ada");
+    const res = await episodes.POST(post({ topic: "Sunuculu", motionMode: "vector", presenter: HOST, bankCast: [HOST, 5, ""], stylePack: "auto" }));
+    const s = await load(((await res.json()) as { id: string }).id);
+    expect(s.input).toMatchObject({ presenter: HOST, stylePack: "flat-explainer", lineStyle: "ink" });
+    expect(s.input.bankCast).toBeUndefined();
+    const bad = await episodes.POST(post({ topic: "x", motionMode: "still", presenter: HOST }));
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "Karakter bankası yalnız vektör modunda kullanılabilir" });
+  });
+});
+
+describe("POST /api/estimate", () => {
+  it("üç hareket modu ve vektör için tahmin verir; varsayılanlar 3 dk", async () => {
+    registry.providers = [fakeProvider({ id: "fake:tts" })];
+    const all = (await (await estimate.POST(post({}))).json()) as Record<string, { rows: { stage: string; providerId?: string; quantity: number }[] }>;
+    expect(Object.keys(all)).toEqual(["animated", "mixed", "still", "vector"]);
+    expect(all.animated!.rows.find((r) => r.stage === "voice")?.providerId).toBe("fake:tts");
+    expect(all.animated!.rows.find((r) => r.stage === "render")?.quantity).toBe(180);
+
+    const custom = (await (await estimate.POST(post({ lang: "en", minutes: 1, tier: "premium", motionMode: "still", voiceId: "v", budgetUsd: 3, vertical: true, qa: false }))).json()) as typeof all;
+    expect(custom.still!.rows.find((r) => r.stage === "render")?.quantity).toBe(60);
+  });
+});
+
+describe("/api/settings/models", () => {
+  it("GET boş ayar; PUT yalnız geçerli seçimleri yazar ve geri okur", async () => {
+    expect(await (await models.GET()).json()).toEqual({});
+    const put = await models.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ screenwriter: "claude-haiku-5-5", "yok-rol": "claude-haiku-5-5", "story-architect": "gpt" }) }));
+    expect(await put.json()).toEqual({ screenwriter: "claude-haiku-5-5" });
+    expect(await (await models.GET()).json()).toEqual({ screenwriter: "claude-haiku-5-5" });
+  });
+});
+
+describe("GET /api/episodes/[id]", () => {
+  it("reads one ledger snapshot so spend and breakdowns cannot disagree during an append", async () => {
+    await saveEpisode("e-snapshot");
+    const entry = { at: "2026-11-06T00:00:00Z", episodeId: "e-snapshot", stage: "voice", providerId: "fake:tts", capability: "tts" as const, estimateMicros: 1_000_000, cacheHit: false, requestHash: "h" };
+    const snapshot = [entry, { ...entry, estimateMicros: 500_000, error: "billed failure" }, { ...entry, capability: "llm" as const, providerId: "claude:x", estimateMicros: 250_000 }, { ...entry, cacheHit: true, estimateMicros: 9_000_000 }, { ...entry, episodeId: "other", estimateMicros: 90_000_000 }];
+    let reads = 0;
+    const all = vi.spyOn(JsonlLedger.prototype, "all").mockImplementation(async () => ++reads === 1 ? snapshot : [...snapshot, { ...entry, estimateMicros: 2_000_000 }]);
+    const res = await episode.GET(new Request("http://x", { headers: TR }), params({ id: "e-snapshot" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.spentUsd).toBe(1.5);
+    expect(body.claudeUsd).toBe(0.25);
+    expect(body.actual.byProvider.find((g: { key: string }) => g.key === "fake:tts")).toMatchObject({ micros: 1_500_000, failures: 1, cacheHits: 1 });
+    expect(all).toHaveBeenCalledTimes(1);
+  });
+
+  const get = async (id: string) => {
+    const res = await episode.GET(new Request("http://x", { headers: TR }), params({ id }));
+    return { res, body: (await res.json()) as Record<string, any> };
+  };
+
+  it("ilerleme sorgusu render SVG kaynaklarını taşımaz; depodaki timeline korunur", async () => {
+    const timeline = {
+      episodeId: "e-heavy",
+      vectorAssets: { map: { svg: "x".repeat(2_400_000) } },
+    } as unknown as EpisodeState["timeline"];
+    await saveEpisode("e-heavy", { timeline, renderPct: 25 });
+    const { res, body } = await get("e-heavy");
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(body).length).toBeLessThan(100_000);
+    expect(body.state).not.toHaveProperty("timeline");
+    expect(body.state.renderPct).toBe(25);
+    expect((await load("e-heavy")).timeline).toEqual(timeline);
+  });
+
+  it("geçersiz kimlik 400, olmayan bölüm 404", async () => {
+    const bad = await episode.GET(new Request("http://x"), params({ id: "../x" }));
+    expect(bad.status).toBe(400);
+    const { res, body } = await get("yok");
+    expect(res.status).toBe(404);
+    expect(body.error).toBe("Bölüm bulunamadı: yok");
+  });
+
+  it("Error olmayan hata metne çevrilir; 'bölüm yok' dışındaki hata 404 değil 500'dür", async () => {
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce("dize hata");
+    const { res, body } = await get("e1");
+    expect(res.status).toBe(500);
+    expect(body.error).toBe("dize hata");
+    // Okunamayan defter "bölüm bulunamadı" gibi görünmez.
+    await saveEpisode("e-defter");
+    vi.spyOn(JsonlLedger.prototype, "all").mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
+    const broken = await get("e-defter");
+    expect(broken.res.status).toBe(500);
+    expect(broken.body.error).toBe("Unexpected end of JSON input");
+    // Çevrilebilir ama "bölüm yok" olmayan hata da 500'dür.
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new LocalizedError(msg("api.busy")));
+    expect((await get("e-defter")).res.status).toBe(500);
+  });
+
+  it("öbür modül katmanının fırlattığı 'bölüm yok' hatası da tanınır: 404, isteğin dilinde", async () => {
+    // Next.js sayfaları ve uç noktaları ayrı katmanlarda derler; globalThis'teki depo öbür katmanın sınıfıyla hata fırlatır.
+    const foreign = () => Object.assign(new Error("Bölüm bulunamadı: yok"), { text: msg("err.episode.notFound", { id: "yok" }) });
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(foreign());
+    const res = await episode.GET(new Request("http://x", { headers: { "accept-language": "en" } }), params({ id: "yok" }));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Episode not found: yok" });
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(foreign());
+    const clip = await video.GET(new Request("http://x", { headers: { "accept-language": "en" } }), params({ id: "yok" }));
+    expect(clip.status).toBe(404);
+    expect(await clip.text()).toBe("Episode not found: yok");
+  });
+
+  it("tahminler, defter, harcama, kota ve kütüphane tek yanıtta", async () => {
+    registry.providers = [fakeProvider({ id: "fake:tts", quotaValue: { unit: "chars", used: 10, limit: 1000 } })];
+    mkdirSync(join(root, ".data"), { recursive: true });
+    const line = (o: object) => JSON.stringify({ at: "2026-10-31T10:00:00Z", episodeId: "e-tam", stage: "voice", providerId: "fake:tts", capability: "tts", estimateMicros: 1_500_000, cacheHit: false, requestHash: "h", ...o });
+    writeFileSync(
+      join(root, ".data", "ledger.jsonl"),
+      [line({}), line({ capability: "llm", providerId: "claude:x", estimateMicros: 250_000, stage: undefined }), line({ capability: "llm", cacheHit: true }), line({ episodeId: "baska" })].join("\n") + "\n",
+    );
+    // Kütüphanede aynı stilde onaylı karakter.
+    const libKey = `library/vector/character/${"1".padStart(32, "0")}.svg`;
+    await putJson(server.store(), `${libKey}.json`, {
+      check: { kind: "character", name: "Fatih", recognizable: 8, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: { name: "Fatih", description: "d", artStyle: "noir", lineStyle: "ink", episodes: [] },
+    });
+    await saveEpisode(
+      "e-tam",
+      {
+        style: { artStyle: "noir" } as EpisodeState["style"],
+        cast: { characters: [{ id: "c1", name: "Fatih" }], locations: [] } as unknown as EpisodeState["cast"],
+        script: { scenes: [{ id: "s1", narration: "abcd" }, { id: "s2", narration: "efghij" }] } as unknown as EpisodeState["script"],
+        voice: { s1: { key: "k", mimeType: "audio/mpeg", durationMs: 1000 } } as unknown as EpisodeState["voice"],
+      },
+      { motionMode: "vector", lineStyle: "ink" },
+    );
+    const { res, body } = await get("e-tam");
+    expect(res.status).toBe(200);
+    expect(Object.keys(body.estimates)).toEqual(["animated", "mixed", "still", "vector"]);
+    expect(body.spentUsd).toBe(1.5);
+    expect(body.claudeUsd).toBe(0.25);
+    expect(body.actual.byStage.map((g: { key: string }) => g.key).sort()).toEqual(["voice", "—"]);
+    expect(body.actual.byProvider.map((g: { key: string }) => g.key).sort()).toEqual(["claude:x", "fake:tts"]);
+    // Seslendirilmemiş sahnenin karakterleri: "efghij".
+    expect(body.quota).toEqual({ providerId: "fake:tts", quota: { unit: "chars", used: 10, limit: 1000 }, needed: 6 });
+    expect(body.library.map((c: { name: string }) => c.name)).toEqual(["Fatih"]);
+    expect(body.job).toBeNull();
+    expect(body.progress).toBeNull();
+    expect(body.status).toEqual({ status: "idle", stage: "style" });
+  });
+
+  it("kota: senaryo yoksa tahmini miktar; sabit ses sağlayıcısı; ses bittiyse ya da kota yoksa null", async () => {
+    registry.providers = [
+      fakeProvider({ id: "fake:tts", quotaValue: { unit: "chars", used: 0, limit: 100 } }),
+      fakeProvider({ id: "fake:eski", capabilities: ["tts"], quotaValue: { unit: "chars", used: 5, limit: 50 } }),
+    ];
+    await saveEpisode("e-q1");
+    const q1 = (await get("e-q1")).body;
+    expect(q1.quota.providerId).toBe("fake:tts");
+    expect(q1.quota.needed).toBe(q1.estimates.animated.rows.find((r: { stage: string }) => r.stage === "voice").quantity);
+    expect(q1.library).toEqual([]);
+
+    await saveEpisode("e-q2", { voiceProviderId: "fake:eski" });
+    expect((await get("e-q2")).body.quota).toMatchObject({ providerId: "fake:eski", quota: { limit: 50 } });
+
+    await saveEpisode("e-q3", { done: { voice: "t" } });
+    expect((await get("e-q3")).body.quota).toBeNull();
+
+    registry.providers = [fakeProvider({ id: "fake:kotasiz" })];
+    resetStudio();
+    await saveEpisode("e-q4");
+    expect((await get("e-q4")).body.quota).toBeNull();
+
+    registry.providers = [];
+    resetStudio();
+    await saveEpisode("e-q5");
+    expect((await get("e-q5")).body.quota).toBeNull();
+  });
+
+  it("kütüphane yalnız vektör, stil ve kadro hazır ve konsept onaysızken listelenir", async () => {
+    await saveEpisode(
+      "e-onayli",
+      {
+        style: { artStyle: "noir" } as EpisodeState["style"],
+        cast: { characters: [], locations: [] } as unknown as EpisodeState["cast"],
+        approvals: { concept: "t" },
+      },
+      { motionMode: "vector", realism: false },
+    );
+    expect((await get("e-onayli")).body.library).toEqual([]);
+    await saveEpisode("e-stilsiz", { cast: { characters: [], locations: [] } as unknown as EpisodeState["cast"] }, { motionMode: "vector" });
+    expect((await get("e-stilsiz")).body.library).toEqual([]);
+    await saveEpisode("e-kadrosuz", { style: { artStyle: "noir" } as EpisodeState["style"] }, { motionMode: "vector" });
+    expect((await get("e-kadrosuz")).body.library).toEqual([]);
+  });
+
+  it("durum: dosyada 'sürüyor' ama kilit sahibi ölü ve Stüdyo işi yok → boşta", async () => {
+    await saveEpisode("e-olu", runningFor(1000));
+    await lockOf("e-olu", DEAD_PID);
+    const { body } = await get("e-olu");
+    expect(body.status).toEqual({ status: "idle", stage: "style" });
+    expect(body.progress).not.toBeNull();
+  });
+
+  it("durum: dosyada 'sürüyor' ve kilit canlı → sürüyor", async () => {
+    await saveEpisode("e-canli", runningFor(1000));
+    await lockOf("e-canli", process.ppid);
+    expect((await get("e-canli")).body.status).toEqual({ status: "running", stage: "style" });
+  });
+
+  it("durum: Stüdyo işi son kayıttan sonra hatayla bitti → hata", async () => {
+    await saveEpisode("e-hata", runningFor(60_000));
+    server.startJob("e-hata", "job.script", []);
+    lastChild().emit("exit", 1, null);
+    const { body } = await get("e-hata");
+    expect(body.status.status).toBe("error");
+    expect(body.job).toMatchObject({ label: "job.script", status: "error" });
+    expect(body.job).not.toHaveProperty("child");
+  });
+
+  it("durum: takılmış görünen bölüm, canlı kilit ya da çalışan Stüdyo işiyle 'sürüyor'; ikisi de yoksa takıldı", async () => {
+    await saveEpisode("e-takili", runningFor(20 * 60_000));
+    expect((await get("e-takili")).body.status).toEqual({ status: "stalled", stage: "style" });
+
+    await lockOf("e-takili", process.ppid);
+    expect((await get("e-takili")).body.status.status).toBe("running");
+
+    await saveEpisode("e-is", runningFor(20 * 60_000));
+    server.startJob("e-is", "job.script", []);
+    const { body } = await get("e-is");
+    expect(body.status.status).toBe("running");
+    expect(body.job.status).toBe("running");
+    expect(lastChild().kill).not.toHaveBeenCalled();
+  });
+
+  it("pipeline bitmiş ama süreci kapanmamış Stüdyo işi temizlenir", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-10-31T10:00:00Z"));
+      server.startJob("e-zombi", "job.produce", []);
+      const child = lastChild();
+      vi.setSystemTime(new Date("2026-10-31T10:10:00Z"));
+      await saveEpisode("e-zombi", { done: { style: "t" }, heartbeatAt: "2026-10-31T10:02:00Z" });
+      const { body } = await get("e-zombi");
+      expect(child.kill).toHaveBeenCalledTimes(1);
+      expect(body.job.status).toBe("error");
+      expect(body.status.status).not.toBe("running");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("DELETE /api/episodes/[id]", () => {
+  const del = async (id: string) => {
+    const res = await episode.DELETE(new Request("http://x", { method: "DELETE", headers: { ...TR, "content-type": "application/json" }, body: "{}" }), params({ id }));
+    return { res, body: (await res.json()) as Record<string, any> };
+  };
+  const bytes = new TextEncoder().encode("x");
+  const ids = async () => new Set((await server.repo().list()).map((e) => e.id));
+
+  it("geçersiz kimlik 400, olmayan bölüm 404", async () => {
+    expect((await del("../x")).res.status).toBe(400);
+    const { res, body } = await del("yok");
+    expect(res.status).toBe(404);
+    expect(body.error).toBe("Bölüm bulunamadı: yok");
+  });
+
+  it("bitmiş ya da yarım bölüm silinir: render klasörü, durum, kareler, efekt ve müzik; kütüphane ve öteki bölüm kalır", async () => {
+    await saveEpisode("e-sil", { done: { style: "t" }, render: { path: "v.mp4" } as EpisodeState["render"] });
+    await saveEpisode("e-sil-2");
+    const dir = server.workDirOf("e-sil");
+    mkdirSync(join(dir, ".render-cache"), { recursive: true });
+    writeFileSync(join(dir, "e-sil.mp4"), "v");
+    writeFileSync(join(dir, ".render-cache", "p1.mp4"), "v");
+    for (const key of ["assets/stills/e-sil/s1.jpg", "assets/sfx/e-sil/a.wav", "assets/music/e-sil/b.wav", "library/vector/prop/kalem.svg"]) await server.store().put(key, bytes, "application/octet-stream");
+    // Bitmiş Stüdyo işi listeden de düşer.
+    server.startJob("e-sil", "job.render", []);
+    lastChild().emit("exit", 0, null);
+    const { res, body } = await del("e-sil");
+    expect(res.status).toBe(200);
+    expect(body).toEqual({ ok: true });
+    expect(existsSync(dir)).toBe(false);
+    expect(server.getJob("e-sil")).toBeUndefined();
+    expect(await ids()).not.toContain("e-sil");
+    expect(await ids()).toContain("e-sil-2");
+    expect((await server.store().list("assets/")).filter((k) => k.includes("e-sil"))).toEqual([]);
+    expect(await server.store().get("library/vector/prop/kalem.svg")).not.toBeNull();
+    // Render klasörü hiç oluşmamış (senaryoda kalmış) bölüm de silinir.
+    expect((await del("e-sil-2")).res.status).toBe(200);
+    expect(await ids()).not.toContain("e-sil-2");
+  });
+
+  it("iş sürerken silinmez (Stüdyo işi ya da CLI kilidi)", async () => {
+    await saveEpisode("e-is");
+    server.startJob("e-is", "job.script", []);
+    const { res, body } = await del("e-is");
+    expect(res.status).toBe(409);
+    expect(body.error).toBe("Önce çalışan iş bitmeli");
+    expect(lastChild().kill).not.toHaveBeenCalled();
+    await saveEpisode("e-cli");
+    await lockOf("e-cli", process.pid);
+    expect((await del("e-cli")).res.status).toBe(409);
+    expect([...(await ids())].filter((id) => id === "e-cli" || id === "e-is").sort()).toEqual(["e-cli", "e-is"]);
+  });
+
+  it("silme hatası 500 ile bildirilir, bölüm listede kalır", async () => {
+    await saveEpisode("e-kilitli");
+    vi.spyOn(server.store(), "delete").mockRejectedValueOnce(new Error("disk meşgul"));
+    const { res, body } = await del("e-kilitli");
+    expect(res.status).toBe(500);
+    expect(body.error).toBe("disk meşgul");
+    expect(await ids()).toContain("e-kilitli");
+  });
+});
+
+describe("GET /api/episodes/[id]/video", () => {
+  it("binds Short reads independently and rejects changed measured files", async () => {
+    const path = join(root, "d-bound.mp4"); writeFileSync(path, new Uint8Array([1, 2, 3]));
+    const file = await (await import("node:fs/promises")).stat(path);
+    const state = await saveEpisode("d-bound", { render: { path, at: "t", exportId: "main" }, short: { path, at: "t", exportId: "short", title: "Short", sec: 1, scenes: [], audit: { status: "complete", at: "t", findings: [], findingsCount: 0, checks: [], source: { bytes: file.size, modifiedAt: file.mtime.toISOString() } } } });
+    const request = () => video.GET(new Request("http://local/video?short&export=short"), params({ id: state.id }));
+    const current = await request(); expect(current.status).toBe(200); expect(current.headers.get("x-ys-export-id")).toBe("short"); await current.arrayBuffer();
+    state.short!.audit!.source!.modifiedAt = "other"; await server.repo().save(state); expect((await request()).status).toBe(409);
+    state.short!.audit!.source!.bytes = 999; await server.repo().save(state); expect((await request()).status).toBe(409);
+    expect((await video.GET(new Request("http://local/video?short&export=main"), params({ id: state.id }))).status).toBe(409);
+  });
+  it("rejects a superseded export request instead of streaming another version", async () => {
+    const path = join(root, "bound-video.mp4"); writeFileSync(path, new Uint8Array([1, 2, 3]));
+    await saveEpisode("bound-video", { render: { path, at: "new", exportId: "new-export" } });
+    const old = await video.GET(new Request("http://localhost/video?export=old-export"), params({ id: "bound-video" }));
+    expect(old.status).toBe(409);
+    const current = await video.GET(new Request("http://localhost/video?export=new-export"), params({ id: "bound-video" }));
+    expect(current.status).toBe(200); expect(current.headers.get("x-ys-export-id")).toBe("new-export");
+    expect(new Uint8Array(await current.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+  });
+  const SIZE = 1000;
+  const bytes = Uint8Array.from({ length: SIZE }, (_, i) => i % 256);
+  const get = (id: string, headers: Record<string, string> = TR, query = "") =>
+    video.GET(new Request(`http://localhost/api/episodes/${id}/video${query}`, { headers }), params({ id }));
+
+  beforeEach(async () => {
+    const path = join(root, "video.mp4");
+    writeFileSync(path, bytes);
+    await saveEpisode("v-var", { render: { path } as EpisodeState["render"] });
+    await saveEpisode("v-yok");
+    await saveEpisode("v-dosyasiz", { render: { path: join(root, "silinmis.mp4") } as EpisodeState["render"] });
+  });
+
+  it("geçersiz kimlik 400; render yoksa ya da dosya silinmişse 404", async () => {
+    expect((await get("Büyük")).status).toBe(400);
+    // Olmayan bölüm 404; okunamayan durum dosyası 500.
+    const missing = await get("v-hic-yok");
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toBe("Bölüm bulunamadı: v-hic-yok");
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk okunamadı"));
+    const unreadable = await get("v-var");
+    expect(unreadable.status).toBe(500);
+    expect(await unreadable.text()).toBe("disk okunamadı");
+    expect(await (await get("v-yok")).text()).toBe("Video yok");
+    const gone = await get("v-dosyasiz");
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).toBe("Video dosyası yok");
+  });
+
+  it("aralıksız istek tüm dosyayı verir; ?download ek olarak indirtir", async () => {
+    const res = await get("v-var", { range: "items=0-1" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-length")).toBe(String(SIZE));
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(res.headers.get("content-disposition")).toBeNull();
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+    const dl = await get("v-var", {}, "?download");
+    expect(dl.headers.get("content-disposition")).toBe('attachment; filename="v-var.mp4"');
+    await dl.arrayBuffer();
+  });
+
+  it("?srt videonun yanındaki altyazı dosyasını indirtir; yoksa 404", async () => {
+    expect((await get("v-var", TR, "?srt")).status).toBe(404);
+    expect(await (await get("v-var", TR, "?srt")).text()).toBe("Altyazı dosyası yok (bölümü yeniden render et)");
+    writeFileSync(join(root, "video.srt"), "1\n00:00:00,000 --> 00:00:01,000\nMerhaba\n");
+    const res = await get("v-var", TR, "?srt");
+    expect(res.headers.get("content-type")).toBe("application/x-subrip; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="v-var.srt"');
+    expect(await res.text()).toContain("Merhaba");
+  });
+
+  it("?thumb küçük resmi gösterir, &download ile indirtir; küçük resim yoksa ya da dosya silinmişse 404", async () => {
+    expect(await (await get("v-var", TR, "?thumb")).text()).toBe("Küçük resim yok (bölümü yeniden render et)");
+    const jpg = join(root, "video.jpg");
+    await saveEpisode("v-kucuk", { render: { path: join(root, "video.mp4"), at: "t", thumbnail: jpg } });
+    expect((await get("v-kucuk", TR, "?thumb")).status).toBe(404);
+    writeFileSync(jpg, "jpeg");
+    const res = await get("v-kucuk", TR, "?thumb");
+    expect(res.headers.get("content-type")).toBe("image/jpeg");
+    expect(res.headers.get("content-disposition")).toBeNull();
+    expect(await res.text()).toBe("jpeg");
+    const dl = await get("v-kucuk", TR, "?thumb&download");
+    expect(dl.headers.get("content-disposition")).toBe('attachment; filename="v-kucuk.jpg"');
+  });
+
+  it("?short dikey Short'u oynatır, &download ile indirtir; Short yoksa 404", async () => {
+    expect(await (await get("v-var", TR, "?short")).text()).toBe("Short yok (yatay bölümde short aşamasıyla üretilir)");
+    const mp4 = join(root, "video.short.mp4");
+    writeFileSync(mp4, bytes.slice(0, 10));
+    await saveEpisode("v-short", { render: { path: join(root, "video.mp4"), at: "t" }, short: { path: mp4, title: "Kısa", scenes: ["s1"], sec: 30, at: "t" } });
+    const res = await get("v-short", TR, "?short");
+    expect(res.headers.get("content-length")).toBe("10");
+    expect(res.headers.get("content-disposition")).toBeNull();
+    await res.arrayBuffer();
+    const dl = await get("v-short", TR, "?short&download");
+    expect(dl.headers.get("content-disposition")).toBe('attachment; filename="v-short.short.mp4"');
+    await dl.arrayBuffer();
+  });
+
+  it("Range: baştan, açık uçlu, sondan ve boyutu aşan son", async () => {
+    const cases: [string, number, number][] = [
+      ["bytes=0-99", 0, 99],
+      ["bytes=900-", 900, 999],
+      ["bytes=-100", 900, 999],
+      ["bytes=-5000", 0, 999],
+      ["bytes=990-5000", 990, 999],
+      ["bytes=-", 0, 999],
+    ];
+    for (const [range, start, end] of cases) {
+      const res = await get("v-var", { range });
+      expect(res.status, range).toBe(206);
+      expect(res.headers.get("content-range")).toBe(`bytes ${start}-${end}/${SIZE}`);
+      expect(res.headers.get("content-length")).toBe(String(end - start + 1));
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes.slice(start, end + 1));
+    }
+  });
+
+  it("istemci akışı yarıda keserse (ileri sarma) dosya kapanır, sonra yazılmaya çalışılmaz", async () => {
+    const big = join(root, "buyuk.mp4");
+    writeFileSync(big, new Uint8Array(1 << 20));
+    await saveEpisode("v-buyuk", { render: { path: big } as EpisodeState["render"] });
+    const reader = (await get("v-buyuk")).body!.getReader();
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    // Kapanan dosya silinebilir (Windows açık dosyayı silmez) ve süreçte yakalanmamış hata kalmaz.
+    await new Promise((r) => setTimeout(r, 50));
+    rmSync(big);
+  });
+
+  it("boyut dışı ya da ters aralık 416", async () => {
+    for (const range of ["bytes=1000-", "bytes=500-100"]) {
+      const res = await get("v-var", { range });
+      expect(res.status, range).toBe(416);
+      expect(res.headers.get("content-range")).toBe(`bytes */${SIZE}`);
+    }
+  });
+});
+
+describe("POST /api/episodes/[id]/action", () => {
+  const ok = async (id: string, body: unknown) => {
+    const res = await act(id, body);
+    expect(await res.json(), JSON.stringify(body)).toEqual({ ok: true });
+    expect(res.status).toBe(200);
+  };
+  const fail = async (id: string, body: unknown, error: string | RegExp) => {
+    const res = await act(id, body);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(error);
+  };
+  const script = { scenes: [{ id: "s1", narration: "eski" }, { id: "s2", narration: "iki" }] } as unknown as EpisodeState["script"];
+
+  it("geçersiz bölüm kimliği ve bilinmeyen eylem", async () => {
+    await fail("../x", { type: "resume" }, "Geçersiz bölüm");
+    await saveEpisode("a1");
+    await fail("a1", { type: "uç" }, "Bilinmeyen eylem: uç");
+    await fail("yok", { type: "resume" }, "Bölüm bulunamadı");
+  });
+
+  it("hata isteğin dilinde: çerez tarayıcı dilinden önce gelir, geçersiz çerezde tarayıcı dili", async () => {
+    const en = async (id: string, body: unknown, headers: Record<string, string>) =>
+      ((await (await action.POST(post(body, headers), params({ id }))).json()) as { error: string }).error;
+    expect(await en("../x", { type: "resume" }, { cookie: "a=1; ys-lang=en", "accept-language": "tr" })).toBe("Invalid episode");
+    expect(await en("../x", { type: "resume" }, { cookie: "ys-lang=xx", "accept-language": "tr" })).toBe("Geçersiz bölüm");
+    expect(await en("../x", { type: "resume" }, {})).toBe("Invalid episode");
+    await saveEpisode("a-en");
+    expect(await en("a-en", { type: "uç" }, { cookie: "ys-lang=en" })).toBe("Unknown action: uç");
+    expect(await en("a-en", { type: "set-motion", motionMode: "x" }, { cookie: "ys-lang=en" })).toBe("Invalid motion mode");
+    const created = await episodes.POST(post({}, { cookie: "ys-lang=en" }));
+    expect(await created.json()).toEqual({ error: "A topic is required" });
+    const asset = await assets.GET(new Request("http://x", { headers: { cookie: "ys-lang=en" } }), params({ key: ["x"] }));
+    expect(await asset.text()).toBe("Forbidden");
+  });
+
+  it("iş sürerken iptal dışında hiçbir eylem yapılmaz; iptal süreci öldürür", async () => {
+    await saveEpisode("a2");
+    await ok("a2", { type: "resume" });
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", "a2"]);
+    await fail("a2", { type: "set-realism", enabled: false }, "Önce çalışan iş bitmeli");
+    expect((await load("a2")).input.realism).toBeUndefined();
+    await ok("a2", { type: "cancel" });
+    expect(lastChild().kill).toHaveBeenCalled();
+    expect(server.getJob("a2")?.log).toContain("İptal edildi.");
+    // CLI'dan başlayan iş (canlı kilit) de engeller.
+    await saveEpisode("a3");
+    await lockOf("a3", process.ppid);
+    await fail("a3", { type: "resume" }, "Önce çalışan iş bitmeli");
+  });
+
+  it("iş başlatan eylemler doğru CLI komutunu çalıştırır", async () => {
+    const jobs: [object, string, string[], Partial<EpisodeState>?][] = [
+      [{ type: "generate-script" }, "job.script", ["--until", "script"]],
+      [{ type: "regenerate-concept" }, "job.regenerate", ["--only", "concept"]],
+      [{ type: "approve-script" }, "job.concept", ["--until", "concept"], { script }],
+      [{ type: "approve-concept" }, "job.produce", [], { script, concept: { candidates: {}, selected: {} } }],
+      [{ type: "redraw", shotIds: ["sh1", "yok"] }, "job.redraw", [], { shots: [{ id: "sh1" }] as unknown as EpisodeState["shots"], keyframes: { sh1: { key: "k", mimeType: "image/png" } }, done: { keyframes: "t", render: "t" } }],
+      [{ type: "replan", shotIds: ["sh1"], note: "Harita 1453 olsun" }, "job.replan", [], { input: { motionMode: "vector" } as EpisodeState["input"], shots: [{ id: "sh1", sceneId: "s1" }] as unknown as EpisodeState["shots"], done: { keyframes: "t", render: "t" } }],
+      // Footage bölümünde konsept yok: onay işi önizleme kapısına kadar sürdürür.
+      [{ type: "approve-script" }, "job.produce", [], { script, input: { ...INPUT, footage: { sources: [], narration: true, transcribe: true, texts: [] } } }],
+    ];
+    for (const [i, [body, label, extra, over]] of jobs.entries()) {
+      const id = `job-${i}`;
+      await saveEpisode(id, over);
+      await ok(id, body);
+      expect(server.getJob(id)?.label).toBe(label);
+      expect(lastChild().args.slice(2)).toEqual(["episode", "run", id, ...extra]);
+    }
+    expect((await load("job-2")).approvals?.script).toBeDefined();
+    expect((await load("job-3")).approvals?.concept).toBeDefined();
+    expect((await load("job-6")).approvals?.script).toBeDefined();
+    // Bozuk gövde: çekim listesi ve not metin değilse boş sayılır.
+    await saveEpisode("job-bad", { shots: [{ id: "sh1", sceneId: "s1" }] as unknown as EpisodeState["shots"] }, { motionMode: "vector" });
+    await fail("job-bad", { type: "replan", shotIds: "sh1", note: 5 }, "çekim yok");
+    await saveEpisode("job-prev-ok", { waitingFor: "preview" });
+    await ok("job-prev-ok", { type: "approve-preview" });
+    expect(server.getJob("job-prev-ok")?.label).toBe("job.render");
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", "job-prev-ok"]);
+    expect((await load("job-prev-ok")).approvals?.preview).toBeDefined();
+    const replanned = await load("job-5");
+    expect(replanned.replans).toEqual({ s1: { note: "Harita 1453 olsun", shots: ["sh1"], findings: [], at: expect.any(String) } });
+    expect(replanned.done.render).toBeUndefined();
+    const redrawn = await load("job-4");
+    expect(redrawn.redraws).toEqual({ sh1: 1 });
+    expect(redrawn.keyframes).toEqual({});
+    expect(redrawn.done.render).toBeUndefined();
+
+    await saveEpisode("job-prev");
+    await ok("job-prev", { type: "preview" });
+    expect(lastChild().args.slice(2)).toEqual(["episode", "preview", "job-prev"]);
+    expect(server.getJob("job-prev")?.label).toBe("job.preview");
+  });
+
+  it("footage kurgusu elle düzenlenir; onaydan sonra düzenlenmez", async () => {
+    const sources = [{ id: "f1", key: "k/f1.mp4", name: "a.mp4", ext: "mp4", kind: "video", durationMs: 20000, width: 1920, height: 1080, audio: true }];
+    const plan = { title: "T", beats: [{ id: "b1", narration: "", mood: "day", segments: [{ source: "f1", fromMs: 0, toMs: 3000, focusX: 0.5, fit: "cover", audio: "mute", why: "" }] }], overlays: [] };
+    const footage = { sources, narration: true, transcribe: true, texts: [] } as unknown as NonNullable<EpisodeInput["footage"]>;
+    await saveEpisode("foot-edit", { footagePlan: plan, script: { scenes: [] } } as unknown as Partial<EpisodeState>, { footage });
+    await ok("foot-edit", { type: "edit-footage", plan: { ...plan, beats: [{ ...plan.beats[0], mood: "night" }] } });
+    expect((await load("foot-edit")).footagePlan!.beats[0]!.mood).toBe("night");
+    await fail("foot-edit", { type: "edit-footage", plan: { beats: [] } }, "Geçersiz kurgu");
+    await saveEpisode("foot-ok", { footagePlan: plan, approvals: { script: "t" } } as unknown as Partial<EpisodeState>, { footage });
+    await fail("foot-ok", { type: "edit-footage", plan }, "Senaryo onaylandı");
+  });
+
+  it("senaryo düzenleme, onay geri alma, aday seçimi", async () => {
+    await saveEpisode("a4", {
+      script,
+      approvals: { script: "t" },
+      done: { script: "t", cast: "t" },
+      cast: { characters: [{ id: "c1", name: "A" }], locations: [] } as unknown as EpisodeState["cast"],
+      concept: { candidates: { c1: [{ key: "k0", mimeType: "image/png" }, { key: "k1", mimeType: "image/png" }] }, selected: {} },
+    });
+    await fail("a4", { type: "edit-narration", sceneId: "s1", narration: "yeni" }, "Senaryo onaylandı");
+    await ok("a4", { type: "revoke-script" });
+    const revoked = await load("a4");
+    expect(revoked.approvals?.script).toBeUndefined();
+    expect(revoked.done.cast).toBeUndefined();
+    await ok("a4", { type: "edit-narration", sceneId: "s1", narration: "  yeni metin " });
+    expect((await load("a4")).script!.scenes[0]!.narration).toBe("yeni metin");
+    await ok("a4", { type: "select", entityId: "c1", index: 1 });
+    expect((await load("a4")).concept!.selected.c1?.key).toBe("k1");
+    await fail("a4", { type: "select", entityId: "c1", index: 9 }, "Aday yok");
+  });
+
+  it("hareket modu, ses, seri ve gerçeklik ayarları", async () => {
+    await saveEpisode("a5", { voice: { s1: {} } as unknown as EpisodeState["voice"], voiceProviderId: "p" });
+    await fail("a5", { type: "set-motion", motionMode: "uçan" }, "Geçersiz hareket modu");
+    await ok("a5", { type: "set-motion", motionMode: "mixed", aiClipRatio: 0.5 });
+    expect((await load("a5")).input).toMatchObject({ motionMode: "mixed", aiClipRatio: 0.5 });
+    await ok("a5", { type: "change-voice", voiceId: "v2" });
+    const voiced = await load("a5");
+    expect(voiced.input.voiceId).toBe("v2");
+    expect(voiced.voice).toBeUndefined();
+    await ok("a5", { type: "set-series", series: "  Yeni  Seri " });
+    expect((await load("a5")).input.series).toBe("Yeni Seri");
+    await ok("a5", { type: "set-series", series: 42 });
+    expect((await load("a5")).input.series).toBeUndefined();
+    await ok("a5", { type: "set-realism", enabled: false });
+    expect((await load("a5")).input.realism).toBe(false);
+    await ok("a5", { type: "set-captions", enabled: false });
+    expect((await load("a5")).input.captions).toBe(false);
+    await ok("a5", { type: "set-captions", enabled: "evet" });
+    expect((await load("a5")).input.captions).toBe(false);
+    await ok("a5", { type: "set-captions", enabled: true });
+    expect((await load("a5")).input.captions).toBe(true);
+    await ok("a5", { type: "set-sfx", enabled: false });
+    expect((await load("a5")).input.sfx).toBe(false);
+    await ok("a5", { type: "set-sfx", enabled: true });
+    expect((await load("a5")).input.sfx).toBe(true);
+    await ok("a5", { type: "set-music", enabled: false });
+    expect((await load("a5")).input.music).toBe(false);
+    await ok("a5", { type: "set-music", enabled: "evet" });
+    expect((await load("a5")).input.music).toBe(false);
+    await ok("a5", { type: "set-short", enabled: false });
+    expect((await load("a5")).input.short).toBe(false);
+    // 3D sahne yalnız vektör bölümde açılır.
+    await ok("a5", { type: "set-world", enabled: true });
+    expect((await load("a5")).input.world).toBeUndefined();
+    await ok("a5", { type: "set-motion", motionMode: "vector" });
+    await ok("a5", { type: "set-world", enabled: true });
+    expect((await load("a5")).input.world).toBe(true);
+    await ok("a5", { type: "set-world", enabled: "evet" });
+    expect((await load("a5")).input.world).toBeUndefined();
+  });
+
+  it("kalite kapısında insan kararı: kabul ve ret durum dosyasına ve varlık kaydına yazılır", async () => {
+    const check = { kind: "prop", name: "kılıç", recognizable: 3, passed: false, defects: ["kötü"], attempts: 3, sources: [], refs: [] };
+    await putJson(server.store(), "library/vector/prop/a.svg.json", { check });
+    await saveEpisode("a6", { assetChecks: { "library/vector/prop/a.svg": check, "library/vector/prop/b.svg": { ...check, passed: true } } as unknown as EpisodeState["assetChecks"] });
+    await ok("a6", { type: "accept-asset", key: "library/vector/prop/a.svg" });
+    expect((await load("a6")).assetChecks!["library/vector/prop/a.svg"]).toMatchObject({ passed: true, override: { decision: "accepted" } });
+    expect(await getJson(server.store(), "library/vector/prop/a.svg.json")).toMatchObject({ check: { override: { decision: "accepted" } } });
+    await ok("a6", { type: "reject-asset", key: "library/vector/prop/b.svg", note: " değil " });
+    expect((await load("a6")).assetChecks!["library/vector/prop/b.svg"]).toMatchObject({ passed: false, override: { decision: "rejected", note: "değil" } });
+    await fail("a6", { type: "accept-asset", key: "yok.svg" }, "Kapı kaydı yok");
+  });
+
+  it("kütüphaneden karakter kullanma", async () => {
+    const key = `library/vector/character/${"2".padStart(32, "0")}.svg`;
+    await putJson(server.store(), `${key}.json`, {
+      check: { kind: "character", name: "Fatih", recognizable: 8, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: { name: "Fatih", description: "d", artStyle: "noir", lineStyle: "ink", episodes: [] },
+    });
+    await saveEpisode("a7", {
+      cast: { characters: [{ id: "c1", name: "Fatih" }], locations: [] } as unknown as EpisodeState["cast"],
+      concept: { candidates: {}, selected: {} },
+    });
+    await ok("a7", { type: "reuse-character", castId: "c1", key });
+    const s = await load("a7");
+    expect(s.concept!.selected.c1?.key).toBe(key);
+    expect(s.cast!.characters[0]!.reuse).toBe("2".padStart(32, "0"));
+    await fail("a7", { type: "reuse-character", castId: "yok", key }, "Kadroda yok");
+  });
+
+  it("Error olmayan hata metne çevrilir", async () => {
+    await saveEpisode("a8");
+    vi.spyOn(server.repo(), "update").mockRejectedValueOnce("dize hata");
+    await fail("a8", { type: "set-realism", enabled: true }, "dize hata");
+  });
+});
+
+describe("bozuk istek gövdesi", () => {
+  const raw = (body: string, headers: Record<string, string> = TR) =>
+    new Request("http://localhost:3100/api", { method: "POST", body, headers: { "content-type": "application/json", ...headers } });
+  const BAD = ["{bozuk", "null", "[1]", "\"metin\"", "5", ""];
+  const routes: Record<string, (req: Request) => Promise<Response>> = {
+    "episodes": (req) => episodes.POST(req),
+    "action": (req) => action.POST(req, params({ id: "g1" })),
+    "estimate": (req) => estimate.POST(req),
+    "characters": (req) => characters.POST(req),
+    "mascot": (req) => mascot.POST(req),
+    "models": (req) => models.PUT(req),
+  };
+
+  it("JSON nesnesi olmayan gövde her yazma uç noktasında 400'dür; iş başlamaz, kayıt değişmez", async () => {
+    await saveEpisode("g1");
+    await models.PUT(raw(JSON.stringify({ screenwriter: "claude-haiku-5-5" })));
+    const before = (await server.repo().list()).length;
+    for (const [name, call] of Object.entries(routes)) {
+      for (const body of BAD) {
+        const res = await call(raw(body));
+        expect(res.status, `${name} ${body}`).toBe(400);
+        expect(await res.json(), `${name} ${body}`).toEqual({ error: "Geçersiz istek gövdesi (JSON nesnesi gerekli)" });
+      }
+    }
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await server.repo().list()).toHaveLength(before);
+    // `null` gövde kayıtlı model seçimlerini boş nesneyle ezmez.
+    expect(await (await models.GET()).json()).toEqual({ screenwriter: "claude-haiku-5-5" });
+  });
+
+  it("hata isteğin dilinde döner", async () => {
+    const res = await estimate.POST(raw("null", { cookie: "ys-lang=en" }));
+    expect(await res.json()).toEqual({ error: "Invalid request body (a JSON object is required)" });
+  });
+});
