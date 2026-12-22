@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "video-style-learning/build_afghanistan_preview.py"
+      - "video-style-learning/build_afghanistan_preview.py"\n      - "video-style-learning/render_gis_scene.py"
       - "content/longform/afghanistan-borders/**"
       - ".github/workflows/afghanistan-documentary-preview.yml"
   workflow_dispatch:
