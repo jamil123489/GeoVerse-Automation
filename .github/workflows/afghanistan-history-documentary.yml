@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - ".gitmodules"
+      - "tools/OpenAnimateMyMaps"
       - "tools/MapStage"
       - "tools/BorderDrift"
       - "gis/qgis/**"
