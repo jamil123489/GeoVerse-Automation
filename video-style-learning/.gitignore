@@ -1,9 +1,0 @@
-__pycache__/
-.venv/
-workspace/
-output/
-profiles/
-*.mp4
-*.mov
-*.mkv
-*.webm
