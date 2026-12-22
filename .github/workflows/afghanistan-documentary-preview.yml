@@ -24,6 +24,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cache media, Python and npm downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            output/afghanistan-borders-preview/maps
+            output/afghanistan-borders-preview/assets
+            ~/.cache/pip
+            ~/.npm
+          key: geoverse-media-v2-${{ runner.os }}
+          restore-keys: |
+            geoverse-media-v2-${{ runner.os }}-
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -45,7 +57,7 @@ jobs:
         run: |
           npm install --global mapcast
           python -m pip install --upgrade pip
-          python -m pip install requests piper-tts
+          python -m pip install requests piper-tts geopandas shapely pyproj matplotlib
 
       - name: Render visual and narration preview
         run: python video-style-learning/build_afghanistan_preview.py
