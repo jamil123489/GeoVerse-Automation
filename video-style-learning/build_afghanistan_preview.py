@@ -45,8 +45,17 @@ def download(url: str, dest: Path):
                     continue
             r.raise_for_status()
             data = r.content
-            if len(data) < 10_000:
+            # Small model sidecar JSON files are valid (the Piper config is ~7 KB).
+            # Keep the larger threshold for media/model binaries, and validate JSON
+            # structurally instead of rejecting it by byte size.
+            min_bytes = 1_000 if dest.suffix.lower() == ".json" else 10_000
+            if len(data) < min_bytes:
                 raise RuntimeError(f"Downloaded file looks too small: {url} ({len(data)} bytes)")
+            if dest.suffix.lower() == ".json":
+                try:
+                    json.loads(data.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise RuntimeError(f"Downloaded JSON config is invalid: {url}: {exc}") from exc
             dest.write_bytes(data)
             print(f"Downloaded {dest.name}: {len(data):,} bytes", flush=True)
             return dest
