@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build GeoVerse 2D satellite and 3D terrain stills from sourced imagery + a local DEM.
 
+Renderer revision: metric coordinates, subtle DEM smoothing, satellite RGB draping.
+
 Download Copernicus DEM GLO-30/GLO-90 from the Copernicus Data Space Browser,
 mosaic/clip it to Afghanistan, then run:
   python gis/afghanistan_3d/build_satellite_terrain.py --dem /path/to/copernicus_dem.tif
