@@ -220,7 +220,9 @@ def main():
     loc_map("2021668602", MAPS / "afghanistan-frontier-1885.jpg")
     loc_map("2021668597", MAPS / "afghanistan-neighbours-1890.jpg")
 
-    run(["python", str(ROOT / "video-style-learning" / "render_gis_scene.py"), str(CLIPS / "gis-control-points.mp4")])\n\n    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
+    run(["python", str(ROOT / "video-style-learning" / "render_gis_scene.py"), str(CLIPS / "gis-control-points.mp4")])
+
+    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
     mapcast("Afghanistan", "zoom-in", "paper", CLIPS / "paper-map-zoom.mp4")
 
     make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
