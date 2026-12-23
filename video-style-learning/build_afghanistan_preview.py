@@ -156,8 +156,7 @@ def make_still_motion(image: Path, output: Path, seconds: int, label: str):
         "scale=2560:1440:force_original_aspect_ratio=increase,"
         "crop=2560:1440,"
         f"zoompan=z='min(zoom+0.0007,1.12)':d={seconds*25}:s=1920x1080:fps=25,"
-        f"drawtext=fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf':text='{safe_label}':fontcolor=white:fontsize=38:"
-        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
+        # No title overlay: retain the original historical map imagery only.
         "fade=t=in:st=0:d=0.7,fade=t=out:st=" + str(max(0, seconds-0.7)) + ":d=0.7,"
         "format=yuv420p"
     )
