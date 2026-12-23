@@ -27,7 +27,7 @@ jobs:
       - name: Install geospatial dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy matplotlib pillow rasterio boto3
+          python -m pip install numpy matplotlib pillow rasterio boto3 scipy
       - name: Download and validate Copernicus DEM GLO-90 tiles
         run: |
           python - <<'PY'
