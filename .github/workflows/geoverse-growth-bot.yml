@@ -1,0 +1,51 @@
+name: GeoVerse Growth Bot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 13 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geoverse-growth-bot
+  cancel-in-progress: false
+
+jobs:
+  collect-and-analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      ANALYTICS_DAYS: "28"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Collect official YouTube Analytics
+        run: python scripts/youtube_growth_bot.py
+      - name: Build audience report
+        run: python scripts/audience_insights.py --analytics data/youtube-analytics.csv --out reports/audience-insights.md
+      - name: Add summary to workflow run
+        run: |
+          {
+            echo "## GeoVerse — last 28 days"
+            echo
+            echo "Official YouTube Analytics API data collected for the channel."
+            echo
+            cat reports/audience-insights.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Save analytics and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoverse-growth-report
+          path: |
+            data/youtube-analytics.csv
+            reports/audience-insights.md
+          retention-days: 30
