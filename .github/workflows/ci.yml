@@ -47,6 +47,8 @@ jobs:
           python3 -m py_compile scripts/audience_insights.py
           python3 scripts/audience_insights.py --out out/ci/audience-insights.md
           test -s out/ci/audience-insights.md
+      - name: Compile video production Python modules
+        run: python3 -m py_compile video-style-learning/*.py
       - name: Record source and environment
         run: |
           mkdir -p out/ci
