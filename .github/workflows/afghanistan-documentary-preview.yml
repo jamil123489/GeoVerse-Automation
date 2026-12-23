@@ -59,6 +59,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install requests piper-tts geopandas shapely pyproj matplotlib
 
+      - name: Compile all Python production scripts
+        run: python -m py_compile video-style-learning/*.py
+
       - name: Render visual and narration preview
         run: python video-style-learning/build_afghanistan_preview.py
 
