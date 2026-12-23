@@ -233,7 +233,8 @@ def main():
         (CLIPS/"globe-to-afghanistan.mp4", CLIPS/"scene-globe.mp4", "افغانستان در قلب آسیا"),
         (CLIPS/"map-1885.mp4", CLIPS/"scene-1885.mp4", "مرزهای تاریخی افغانستان | ۱۸۸۵"),
         (CLIPS/"paper-map-zoom.mp4", CLIPS/"scene-paper.mp4", "تحول جغرافیای منطقه"),
-        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),\n        (CLIPS/"gis-control-points.mp4", CLIPS/"scene-gis.mp4", "GIS و نقشه‌برداری | نقاط کنترل و سیستم مختصات"),
+        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),
+        (CLIPS/"gis-control-points.mp4", CLIPS/"scene-gis.mp4", "GIS و نقشه‌برداری | نقاط کنترل و سیستم مختصات"),
     ]
     for source, target, title in map_scenes:
         animate_map_clip(source, target, title)
