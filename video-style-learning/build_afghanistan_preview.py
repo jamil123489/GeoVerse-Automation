@@ -166,7 +166,7 @@ def make_still_motion(image: Path, output: Path, seconds: int, label: str):
          "-metadata",f"title={label}",output])
 
 
-def animate_map_clip(source: Path, output: Path, title: str):
+def animate_map_clip(source: Path, output: Path, title: str, target_seconds: int = 42):
     """Apply consistent cartographic titles and gentle fades to MapCast footage."""
     safe_title = title.replace(":", " ").replace("'", "")
     duration = float(subprocess.check_output([
@@ -176,7 +176,7 @@ def animate_map_clip(source: Path, output: Path, title: str):
     fade_out = max(0.1, duration - 0.7)
     vf = (
         "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"
-        f"drawtext=fontfile='/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf':text_shaping=1:text='{safe_title}':fontcolor=white:fontsize=38:"
+        f"drawtext=fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf':text='{safe_title}':fontcolor=white:fontsize=38:"
         "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
         "fade=t=in:st=0:d=0.7,"
         f"fade=t=out:st={fade_out:.2f}:d=0.7,format=yuv420p"
@@ -225,8 +225,8 @@ def main():
     mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
     mapcast("Afghanistan", "zoom-in", "paper", CLIPS / "paper-map-zoom.mp4")
 
-    make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
-    make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 14, "Afghanistan and neighbouring countries - Library of Congress")
+    make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 42, "AFGHANISTAN FRONTIER | 1885 | LIBRARY OF CONGRESS")
+    make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 42, "AFGHANISTAN AND ITS NEIGHBOURS | 1890")
 
     # Every shot is a moving map; no stock footage or decorative stills.
     map_scenes = [
