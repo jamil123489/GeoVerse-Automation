@@ -2,7 +2,7 @@ name: GeoVerse Afghanistan Documentary Preview
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/geoverse-text-to-video-preview]
     paths:
       - "video-style-learning/build_afghanistan_preview.py"
       - "video-style-learning/render_gis_scene.py"
