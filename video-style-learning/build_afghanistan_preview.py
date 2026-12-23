@@ -167,14 +167,11 @@ def make_still_motion(image: Path, output: Path, seconds: int, label: str):
 
 
 def animate_map_clip(source: Path, output: Path, title: str, target_seconds: int = 42):
-    """Loop a short MapCast shot into a full-length moving scene with English title."""
-    safe_title = title.replace(":", " ").replace("'", "")
+    """Loop a map shot without text overlays to avoid font-glyph rendering issues."""
     duration = float(target_seconds)
     fade_out = max(0.1, duration - 0.7)
     vf = (
         "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"
-        f"drawtext=fontfile='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf':text='{safe_title}':fontcolor=white:fontsize=38:"
-        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
         "fade=t=in:st=0:d=0.7,"
         f"fade=t=out:st={fade_out:.2f}:d=0.7,format=yuv420p"
     )
@@ -248,11 +245,10 @@ def main():
     run(["piper","--model",voice,"--config",voice_json,"--output_file",audio], input=text_file.read_text(encoding="utf-8"), text=True, encoding="utf-8")
 
     final = OUT / "GeoVerse-Afghanistan-Borders-Preview.mp4"
-    subtitles = ROOT / "content" / "longform" / "afghanistan-borders" / "subtitles-en.srt"
-    # Keep moving visuals alive for the complete Dari narration; never cut narration to match a short visual cut.
-    subtitle_filter = f"subtitles={subtitles}:force_style=FontName=DejaVu Sans,FontSize=22,Outline=2,Shadow=1,MarginV=48,Alignment=2"
+    # No subtitle or title overlays in this build: all text glyph rendering is disabled.
+    # Keep moving visuals alive for the complete Dari narration.
     run(["ffmpeg","-y","-i",silent,"-i",audio,"-filter_complex",
-         f"[0:v]fps=25,tpad=stop_mode=clone:stop_duration=90,{subtitle_filter},format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
+         "[0:v]fps=25,tpad=stop_mode=clone:stop_duration=90,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
          "-map","[v]","-map","[a]","-shortest","-c:v","libx264","-preset","medium",
          "-crf","20","-c:a","aac","-b:a","192k","-movflags","+faststart",
          "-metadata","title=GeoVerse | Afghanistan Borders | Preview",
