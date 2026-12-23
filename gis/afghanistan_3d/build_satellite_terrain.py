@@ -20,6 +20,7 @@ import rasterio
 from rasterio.enums import Resampling
 from rasterio.warp import reproject, transform_bounds
 from PIL import Image
+from scipy.ndimage import gaussian_filter
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -124,24 +125,46 @@ def main():
             dst_transform=from_bounds(west, south, east, north, elevation.shape[1], elevation.shape[0]),
             dst_crs=dem_crs, resampling=Resampling.bilinear
         )
-    # Use geographic coordinates only for a national overview; vertical scale is visually
-    # exaggerated slightly and explicitly disclosed in the graphic.
+    # Smooth only sub-pixel DEM noise; preserve the broad mountain systems and valleys.
+    valid_dem = np.isfinite(elevation)
+    smooth_input = np.where(valid_dem, elevation, np.nanmedian(elevation))
+    smooth_dem = gaussian_filter(smooth_input, sigma=1.0)
+    smooth_dem[~valid_dem] = np.nan
+    # Use local metric coordinates so longitude/latitude degrees do not distort the terrain.
     yy, xx = np.mgrid[0:elevation.shape[0], 0:elevation.shape[1]]
-    x = west + xx * (east-west) / (elevation.shape[1]-1)
-    y = north - yy * (north-south) / (elevation.shape[0]-1)
-    z = np.ma.masked_invalid(elevation / 1000.0)
+    mid_lat = (south + north) / 2.0
+    x = (west + xx * (east-west) / (elevation.shape[1]-1) - west) * 111.32 * np.cos(np.deg2rad(mid_lat))
+    y = (north - yy * (north-south) / (elevation.shape[0]-1) - south) * 110.574
+    z = np.ma.masked_invalid(smooth_dem / 1000.0)
+    # Blend a subtle DEM hillshade into the satellite RGB; keep the actual imagery colours.
+    shade = LightSource(azdeg=315, altdeg=42).hillshade(
+        np.ma.masked_invalid(smooth_dem), vert_exag=0.8, dx=dx, dy=dy
+    )
+    shade = np.nan_to_num(shade, nan=0.65)
+    texture = dst_rgb.astype("float32") / 255.0
+    texture *= (0.72 + 0.42 * shade[..., None])
+    texture = np.clip(texture, 0, 1)
     stride = 2
     fig = plt.figure(figsize=(16, 10), dpi=150)
     ax = fig.add_subplot(111, projection="3d")
     ax.plot_surface(x[::stride,::stride], y[::stride,::stride], z[::stride,::stride],
-                    facecolors=dst_rgb[::stride,::stride] / 255.0,
-                    linewidth=0, antialiased=True, shade=True)
-    ax.view_init(elev=38, azim=-62)
-    ax.set_box_aspect((1.45, 1.0, 0.42))
-    ax.set_xlabel("Longitude"); ax.set_ylabel("Latitude"); ax.set_zlabel("Elevation (km)")
+                    facecolors=texture[::stride,::stride],
+                    linewidth=0, antialiased=True, shade=False,
+                    rcount=240, ccount=240)
+    ax.view_init(elev=34, azim=-58)
+    zspan = float(np.nanpercentile(smooth_dem, 99) - np.nanpercentile(smooth_dem, 1)) / 1000.0
+    ax.set_box_aspect((float(np.ptp(x)), float(np.ptp(y)), max(zspan * 42, 1)))
+    ax.set_xlabel("West – East (km)", color="white", labelpad=10)
+    ax.set_ylabel("South – North (km)", color="white", labelpad=10)
+    ax.set_zlabel("Elevation (km)", color="white", labelpad=8)
+    ax.tick_params(colors="white", labelsize=8)
+    for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+        axis.pane.set_facecolor((0.05, 0.08, 0.11, 1.0))
+        axis.pane.set_edgecolor((0.35, 0.42, 0.48, 0.5))
+    ax.grid(color="#65717b", alpha=0.25)
     ax.set_title("AFGHANISTAN | 3D SATELLITE TERRAIN", loc="left", color="white", pad=18, fontsize=18)
     ax.text2D(0.02, 0.02,
-        "Satellite texture: Esri, Maxar, Earthstar Geographics & contributors | Elevation: supplied DEM | Vertical exaggeration: visual",
+        "Satellite texture: Esri, Maxar, Earthstar Geographics & contributors | Elevation: Copernicus DEM GLO-90 | Smoothed for display",
         transform=ax.transAxes, color="white", fontsize=7)
     fig.patch.set_facecolor("#101820"); ax.set_facecolor("#101820")
     fig.savefig(OUT / "afghanistan-3d-satellite-terrain.png", bbox_inches="tight", facecolor="#101820")
