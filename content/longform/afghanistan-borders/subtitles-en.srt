@@ -1,0 +1,39 @@
+1
+00:00:00,000 --> 00:00:18,000
+Today, Afghanistan's map shows clear borders. But how did these lines take shape?
+
+2
+00:00:18,000 --> 00:00:38,000
+To understand them, we connect history with GIS: a way to manage and analyse data tied to real places.
+
+3
+00:00:38,000 --> 00:00:58,000
+Historical maps must be georeferenced using known control points. Rivers, cities and boundaries can then be digitised as separate layers.
+
+4
+00:00:58,000 --> 00:01:18,000
+Old maps differ in scale and accuracy. Their positional error and boundary uncertainty must be recorded—not hidden.
+
+5
+00:01:18,000 --> 00:01:38,000
+In 1747, Ahmad Shah Durrani rose to power in Kandahar. His state's changing territory was not the same as modern Afghanistan.
+
+6
+00:01:38,000 --> 00:01:58,000
+During the nineteenth century, Russian expansion in Central Asia and British concerns over India shaped the region's politics.
+
+7
+00:01:58,000 --> 00:02:18,000
+In 1893, Amir Abdur Rahman Khan and British representative Henry Mortimer Durand agreed on the line later known as the Durand Line.
+
+8
+00:02:18,000 --> 00:02:38,000
+The line crossed areas inhabited by different communities and became disputed in later decades. Afghanistan regained full control of its foreign policy in 1919.
+
+9
+00:02:38,000 --> 00:02:58,000
+Today, surveyors use GNSS, total stations, satellite imagery and photogrammetry. QGIS helps georeference historic maps and compare boundary layers.
+
+10
+00:02:58,000 --> 00:03:18,000
+Afghanistan's borders were shaped by power struggles, diplomacy and geography—not one event. Read history through maps with GeoVerse.
