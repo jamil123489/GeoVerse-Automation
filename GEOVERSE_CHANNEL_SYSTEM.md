@@ -6,7 +6,7 @@ This document defines the operating system for **GeoVerse (@GeoVerse12)**. It is
 
 **Promise:** Make the Earth easier to understand through maps, GIS, satellite imagery and concise geography documentaries.
 
-**Language:** English.
+**Narration:** Dari (Afghan Persian). **Subtitles, titles, descriptions, map labels and thumbnail text:** English.
 **Formats:** YouTube Shorts and long-form.
 **Editorial mix:** Geography stories, GIS explainers, map-based comparisons, Earth observation and visual documentaries.
 
