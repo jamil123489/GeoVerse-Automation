@@ -1,14 +1,14 @@
 # GeoVerse Channel Workflow
 
 Channel: GeoVerse (@GeoVerse12)
-Language: English
+Narration: Dari (Afghan Persian); subtitles, titles, descriptions, map labels and thumbnails: English
 Formats: Shorts and long-form
 Topics: Mixed geography / GIS / maps / Earth observation / documentary explainers
 
 ## Workflow Steps
 
 1. **Source Research** — Gather accurate, up-to-date sources; verify facts against authoritative references.
-2. **Script** — Write a concise English script; include hooks, clear structure, and citations for all claims.
+2. **Script** — Write a natural Dari narration script; provide reviewed English subtitles and citations for all factual claims.
 3. **Map / Visual Creation** — Produce maps, diagrams, and visuals relevant to the topic; ensure cartographic accuracy and proper attribution.
 4. **Narration / Captions** — Record narration; generate and review captions/subtitles for accessibility.
 5. **Factual and Copyright Review** — Fact-check every claim; confirm all media, images, footage, and music are properly licensed or original.
