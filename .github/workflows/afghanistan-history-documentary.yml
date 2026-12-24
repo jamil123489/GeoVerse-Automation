@@ -13,6 +13,7 @@ on:
       - "content/longform/afghanistan-borders/**"
       - "docs/MULTI-ENGINE-INTEGRATION-fa.md"
       - "video-style-learning/build_afghanistan_history.py"
+      - "scripts/validate_video.py"
       - "content/longform/afghanistan-borders/voiceover-history-fa.txt"
       - ".github/workflows/afghanistan-history-documentary.yml"
 
@@ -39,9 +40,8 @@ jobs:
       - name: Cache historical map, voice and generated assets
         uses: actions/cache@v4
         with:
-          path: |
-            output/afghanistan-history/assets
-          key: geoverse-history-assets-v1-${{ runner.os }}
+          path: output/afghanistan-history/assets
+          key: geoverse-history-assets-v2-${{ runner.os }}
           restore-keys: geoverse-history-assets-v1-
       - name: Validate OpenAnimateMyMaps studio
         uses: actions/setup-node@v4
@@ -58,7 +58,7 @@ jobs:
       - name: Verify MapStage runtime and GeoVerse GIS script
         run: |
           node --input-type=module -e "import {existsSync} from 'node:fs'; const required=['tools/MapStage/mapstage/tuner/index.html','tools/MapStage/mapstage/tuner/assets/mapstage-story.js','tools/MapStage/mapstage/site/serve.mjs']; for (const p of required) { if (!existsSync(p)) throw new Error('Missing MapStage runtime file: '+p); console.log('OK '+p); }"
-          python -m py_compile gis/qgis/geoverse_qgis_pipeline.py
+          python -m py_compile gis/qgis/geoverse_qgis_pipeline.py scripts/validate_video.py
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -70,10 +70,15 @@ jobs:
           python -m pip install requests geopandas shapely pyproj matplotlib piper-tts arabic-reshaper python-bidi
       - name: Render animated documentary
         run: python video-style-learning/build_afghanistan_history.py
-      - name: Upload final MP4
+      - name: Run MP4 technical quality gate
+        run: |
+          python scripts/validate_video.py --video output/afghanistan-history/GeoVerse-Afghanistan-Borders-History.mp4 --report output/afghanistan-history/video-qa-report.json
+      - name: Upload final documentary and QA report
         uses: actions/upload-artifact@v4
         with:
           name: GeoVerse-Afghanistan-Borders-History
-          path: output/afghanistan-history/GeoVerse-Afghanistan-Borders-History.mp4
+          path: |
+            output/afghanistan-history/GeoVerse-Afghanistan-Borders-History.mp4
+            output/afghanistan-history/video-qa-report.json
           if-no-files-found: error
           retention-days: 30
