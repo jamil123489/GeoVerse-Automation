@@ -4,9 +4,9 @@
   "features": {
     "ghcr.io/devcontainers/features/git:1": {}
   },
-  "forwardPorts": [3000],
+  "forwardPorts": [3100],
   "portsAttributes": {
-    "3000": {
+    "3100": {
       "label": "GeoVerse Studio",
       "onAutoForward": "openBrowser"
     }
