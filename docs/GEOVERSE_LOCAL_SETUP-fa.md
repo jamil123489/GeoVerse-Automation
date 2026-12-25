@@ -36,7 +36,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 ## راه‌اندازی دستی در Linux/macOS
 
 ```bash
-cp .env.geoverse-local.example .env
+if [ ! -f .env ]; then cp .env.geoverse-local.example .env; fi
 pnpm install
 pnpm ys doctor
 pnpm studio
