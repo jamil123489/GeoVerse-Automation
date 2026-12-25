@@ -29,21 +29,31 @@ def permitted(name):
  if not v or "noncommercial" in v or "no derivatives" in v or re.search(r"\b(nc|nd)\b",v): return False
  return any(t in v for t in TOKENS)
 def search_map(query,seen):
- data=request_json({"action":"query","generator":"search","gsrsearch":query+" filetype:bitmap","gsrnamespace":6,"gsrlimit":30,"prop":"imageinfo","iiprop":"url|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
+ # Search first, then request image metadata separately. This is more reliable than
+ # combining generator=search with imageinfo on all Commons API deployments.
  terms=[w.lower() for w in re.findall(r"[a-z0-9]+",query) if len(w)>2]
- found=[]
- for page in data.get("query",{}).get("pages",[]):
-  title=page.get("title","")
-  if title in seen: continue
-  info=(page.get("imageinfo") or [{}])[0]; meta=info.get("extmetadata",{}); lic=mv(meta,"LicenseShortName")
-  if not permitted(lic): continue
-  url=info.get("thumburl") or info.get("url")
-  if not url: continue
-  text=(title+" "+mv(meta,"ImageDescription")).lower()
-  score=sum(2 for term in terms if term in text)
-  found.append((score,{"title":title,"url":url,"page":info.get("descriptionurl",""),"author":mv(meta,"Artist") or mv(meta,"Credit"),"license":lic,"license_url":mv(meta,"LicenseUrl")}))
- found.sort(key=lambda x:x[0],reverse=True)
- return found[0][1] if found else None
+ variants=[query, " ".join(terms[:4]), "Afghanistan historical map"]
+ candidates=[]
+ for phrase in variants:
+  data=request_json({"action":"query","list":"search","srsearch":phrase,"srnamespace":6,"srlimit":40,"srwhat":"text","format":"json","formatversion":2})
+  titles=[x.get("title","") for x in data.get("query",{}).get("search",[]) if x.get("title") and x.get("title") not in seen]
+  if not titles: continue
+  meta_data=request_json({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
+  for page in meta_data.get("query",{}).get("pages",[]):
+   title=page.get("title","")
+   if title in seen: continue
+   info=(page.get("imageinfo") or [{}])[0]
+   meta=info.get("extmetadata",{})
+   lic=mv(meta,"LicenseShortName") or mv(meta,"UsageTerms") or mv(meta,"License")
+   if not permitted(lic): continue
+   url=info.get("thumburl") or info.get("url")
+   if not url: continue
+   text=(title+" "+mv(meta,"ImageDescription")).lower()
+   score=sum(2 for term in terms if term in text)
+   candidates.append((score,{"title":title,"url":url,"page":info.get("descriptionurl",""),"author":mv(meta,"Artist") or mv(meta,"Credit"),"license":lic,"license_url":mv(meta,"LicenseUrl")}))
+  if candidates: break
+ candidates.sort(key=lambda x:x[0],reverse=True)
+ return candidates[0][1] if candidates else None
 def download(url,path):
  req=urllib.request.Request(url,headers={"User-Agent":UA})
  with urllib.request.urlopen(req,timeout=120) as r,path.open("wb") as f: shutil.copyfileobj(r,f)
