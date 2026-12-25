@@ -32,18 +32,18 @@ jobs:
         with:
           python-version: "3.11"
       - name: Render animated map documentary
+        shell: bash
+        env:
+          SHOT_SECONDS: ${{ github.event.inputs.seconds_per_shot || '7' }}
+          SHOT_COUNT: ${{ github.event.inputs.max_shots || '7' }}
         run: |
           mkdir -p output
-          VOICE_ARGS=()
-          SUB_ARGS=()
-          if [ -f assets/afghanistan-borders-dari.mp3 ]; then VOICE_ARGS+=(--voice assets/afghanistan-borders-dari.mp3); fi
-          if [ -f assets/afghanistan-borders-en.srt ]; then SUB_ARGS+=(--subtitles assets/afghanistan-borders-en.srt); fi
-          python scripts/afghanistan_borders_motion.py \
-            --seconds-per-shot "${{ inputs.seconds_per_shot }}" \
-            --max-shots "${{ inputs.max_shots }}" \
-            --output output/afghanistan-borders-documentary.mp4 \
-            "\${VOICE_ARGS[@]}" "\${SUB_ARGS[@]}"
+          args=(--seconds-per-shot "$SHOT_SECONDS" --max-shots "$SHOT_COUNT" --output output/afghanistan-borders-documentary.mp4)
+          if [ -f assets/afghanistan-borders-dari.mp3 ]; then args+=(--voice assets/afghanistan-borders-dari.mp3); fi
+          if [ -f assets/afghanistan-borders-en.srt ]; then args+=(--subtitles assets/afghanistan-borders-en.srt); fi
+          python scripts/afghanistan_borders_motion.py "${args[@]}"
       - name: Upload video and map sources
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: geoverse-afghanistan-borders-video
