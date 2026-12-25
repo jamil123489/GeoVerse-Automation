@@ -1,5 +1,9 @@
 name: GeoVerse Afghanistan Borders Documentary
 on:
+  push:
+    paths:
+      - '.github/workflows/geoverse-afghanistan-borders.yml'
+      - 'scripts/afghanistan_borders_motion.py'
   workflow_dispatch:
     inputs:
       seconds_per_shot:
