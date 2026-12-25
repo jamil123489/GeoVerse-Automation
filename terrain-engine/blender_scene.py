@@ -73,8 +73,6 @@ def add_contours(path, meta):
         bsdf = material.node_tree.nodes.get("Principled BSDF")
         if bsdf:
             bsdf.inputs["Base Color"].default_value = (0.82, 0.58, 0.25, 1)
-            bsdf.inputs["Emission Color"].default_value = (0.22, 0.12, 0.035, 1)
-            bsdf.inputs["Emission Strength"].default_value = 0.35
         curve_data.materials.append(material)
     print(f"Added {count} contour lines from {path}")
 
