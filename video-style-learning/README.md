@@ -10,7 +10,7 @@ The reference style is a photorealistic 3D terrain flyover: oblique aerial camer
 
 **Important implementation status:** the current `render.py` is still a simple supplied-image sequence renderer. The terrain profile and specification define the target; they do not mean the complete 3D terrain renderer is already implemented. Follow the staged roadmap in the specification, beginning with a real DEM-to-terrain proof of concept.
 
-## Requirements
+## Executable 3D terrain engine (new MVP)\n\nThe first DEM-to-3D implementation is now available in [terrain-engine](../terrain-engine/README.md). It converts a georeferenced GeoTIFF DEM into a Blender-ready mesh, creates a keyframed aerial camera move, and renders an H.264 MP4. This is an executable proof of concept; satellite draping, verified overlays, contours, narration, subtitles and episode source dossiers remain future work.\n\n## Requirements
 - Python 3.10+
 - FFmpeg (includes ffprobe)
 - Windows, macOS or Linux
