@@ -39,8 +39,8 @@ jobs:
           if [ -f assets/afghanistan-borders-dari.mp3 ]; then VOICE_ARGS+=(--voice assets/afghanistan-borders-dari.mp3); fi
           if [ -f assets/afghanistan-borders-en.srt ]; then SUB_ARGS+=(--subtitles assets/afghanistan-borders-en.srt); fi
           python scripts/afghanistan_borders_motion.py \
-            --seconds-per-shot "\${{ inputs.seconds_per_shot }}" \
-            --max-shots "\${{ inputs.max_shots }}" \
+            --seconds-per-shot "${{ inputs.seconds_per_shot }}" \
+            --max-shots "${{ inputs.max_shots }}" \
             --output output/afghanistan-borders-documentary.mp4 \
             "\${VOICE_ARGS[@]}" "\${SUB_ARGS[@]}"
       - name: Upload video and map sources
