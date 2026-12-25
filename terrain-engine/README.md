@@ -73,7 +73,7 @@ GitHub Actions runs syntax compilation, package validation and synthetic-DEM tes
 - Use a documented DEM with known pixel size, horizontal CRS, vertical units/datum, acquisition date and license. Reproject geographic-degree rasters to a suitable projected CRS before interpreting mesh scale.
 - Contour interval uses the DEM's vertical units; the GeoJSON records those units generically because the source metadata may not define metres.
 - NoData interpolation can affect terrain near gaps; inspect the result and crop or repair problematic areas.
-- Contour extraction is an analysis overlay export; the current Blender renderer does not yet draw contours, drape satellite imagery, or place georeferenced labels/routes in the scene.
+- Contour GeoJSON is also projected back through the source DEM affine transform and drawn as elevation lines on the Blender terrain. Satellite imagery draping and geographically anchored labels/routes are not yet implemented.
 - The current renderer creates a terrain flyover and title, not a fully composited documentary. Add recorded narration and licensed music with the optional finishing stage. Speech synthesis is not included.
 - Subtitles are scene-timed, not word-timed. Burned subtitle rendering requires FFmpeg's subtitles filter and a compatible subtitle renderer (typically libass).
 - The sample Hindu Kush script is a starter template, not a researched or source-verified documentary. Add and verify sources for factual claims before publication.
