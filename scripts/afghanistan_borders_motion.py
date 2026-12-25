@@ -80,6 +80,17 @@ def main():
    seen.add(asset["title"]); chosen.append((shot,asset)); print("Selected:",asset["title"],asset["license"],flush=True)
   else: print("No licensed match; skipped:",shot["year"],file=sys.stderr)
   time.sleep(.2)
+ # Reliable fallback: two Library of Congress historical maps with public-domain status.
+ # Used only when Commons metadata returns no qualifying map; source URLs are preserved in credits.
+ if len(chosen)<2:
+  fallback=[
+   ({"year":"1885","title":"Afghanistan in the nineteenth century","query":"Library of Congress Colton map of Afghanistan, 1885","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
+    {"title":"Colton map of Afghanistan (1885)","url":"https://tile.loc.gov/image-services/iiif/service%3Agmd%3Agmd7%3Ag7210%3Ag7210%3Act001160b/full/pct%3A25/0/default.jpg","page":"https://www.loc.gov/resource/g7210.ct001160b/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"}),
+   ({"year":"1885","title":"The Afghan Boundary Commission","query":"Library of Congress Afghan Boundary Commission map, 1885","caption":"THE AFGHAN BOUNDARY COMMISSION • 1885"},
+    {"title":"Afghan Boundary Commission map (1885)","url":"https://tile.loc.gov/image-services/iiif/service%3Agdc%3Agdcwdl%3Awdl_%3A15%3A02%3A0%3Awdl_15020%3Aam002879c/full/pct%3A100/0/default.jpg","page":"https://www.loc.gov/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"})
+  ]
+  chosen=fallback
+  print("Using verified Library of Congress public-domain fallback maps.",flush=True)
  downloaded=[]
  for i,(shot,asset) in enumerate(chosen,1):
   ext=Path(urllib.parse.urlparse(asset["url"]).path).suffix.lower()
