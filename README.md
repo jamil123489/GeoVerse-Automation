@@ -8,7 +8,7 @@
 
 Turn a topic into a narrated, animated YouTube video. Claude agents write the story and script, plan shots, design vector art and review the result. Media providers supply voice, images and clips; Remotion renders the final cut. The same factory cuts vertical Shorts from your own footage or a YouTube video and makes motion-graphics films from a brief. The web Studio keeps the process visible and puts approvals in your hands.
 
-[Documentation](docs/README.md) · [Getting started](docs/GETTING_STARTED.md) · [Studio guide](docs/STUDIO.md) · [CLI guide](docs/CLI.md) · [Changelog](CHANGELOG.md) · [GeoVerse high-accuracy documentary pipeline](docs/GEOVERSE_HIGH_ACCURACY_PIPELINE-fa.md) · [GeoVerse HeyGen-style Studio master plan (FA)](docs/GEOVERSE_HEYGEN_STUDIO_MASTER_PLAN-fa.md) · [Local setup guide (FA)](docs/GEOVERSE_LOCAL_SETUP-fa.md) · [Free local AI video studio (FA)](docs/GEOVERSE_FREE_LOCAL_VIDEO_STUDIO-fa.md) · [GitHub Codespaces cloud setup (FA)](docs/GEOVERSE_CODESPACES-fa.md)
+[Documentation](docs/README.md) · [Getting started](docs/GETTING_STARTED.md) · [Studio guide](docs/STUDIO.md) · [CLI guide](docs/CLI.md) · [Changelog](CHANGELOG.md) · [GeoVerse high-accuracy documentary pipeline](docs/GEOVERSE_HIGH_ACCURACY_PIPELINE-fa.md) · [GeoVerse HeyGen-style Studio master plan (FA)](docs/GEOVERSE_HEYGEN_STUDIO_MASTER_PLAN-fa.md) · [Local setup guide (FA)](docs/GEOVERSE_LOCAL_SETUP-fa.md) · [Web-image documentary pipeline (FA)](docs/GEOVERSE_WEB_IMAGE_VIDEO_PIPELINE-fa.md) · [Free local AI video studio (FA)](docs/GEOVERSE_FREE_LOCAL_VIDEO_STUDIO-fa.md) · [GitHub Codespaces cloud setup (FA)](docs/GEOVERSE_CODESPACES-fa.md)
 
 ## What you can make
 
