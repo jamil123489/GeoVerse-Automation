@@ -53,3 +53,5 @@ jobs:
             output/afghanistan-borders-documentary_production/images/
           if-no-files-found: warn
           retention-days: 7
+
+# Map search reliability update: query Commons search and metadata separately.
