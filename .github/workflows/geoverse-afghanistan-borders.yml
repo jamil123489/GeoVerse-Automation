@@ -1,0 +1,51 @@
+name: GeoVerse Afghanistan Borders Documentary
+on:
+  workflow_dispatch:
+    inputs:
+      seconds_per_shot:
+        description: Seconds for each animated map scene
+        required: true
+        default: "7"
+      max_shots:
+        description: Maximum map scenes (2-7)
+        required: true
+        default: "7"
+permissions:
+  contents: read
+jobs:
+  render-documentary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout GeoVerse
+        uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Render animated map documentary
+        run: |
+          mkdir -p output
+          VOICE_ARGS=()
+          SUB_ARGS=()
+          if [ -f assets/afghanistan-borders-dari.mp3 ]; then VOICE_ARGS+=(--voice assets/afghanistan-borders-dari.mp3); fi
+          if [ -f assets/afghanistan-borders-en.srt ]; then SUB_ARGS+=(--subtitles assets/afghanistan-borders-en.srt); fi
+          python scripts/afghanistan_borders_motion.py \
+            --seconds-per-shot "\${{ inputs.seconds_per_shot }}" \
+            --max-shots "\${{ inputs.max_shots }}" \
+            --output output/afghanistan-borders-documentary.mp4 \
+            "\${VOICE_ARGS[@]}" "\${SUB_ARGS[@]}"
+      - name: Upload video and map sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoverse-afghanistan-borders-video
+          path: |
+            output/afghanistan-borders-documentary.mp4
+            output/afghanistan-borders-documentary_production/credits.csv
+            output/afghanistan-borders-documentary_production/images/
+          if-no-files-found: warn
+          retention-days: 7
