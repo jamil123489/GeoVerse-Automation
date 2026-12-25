@@ -29,6 +29,12 @@ def test_dem_to_obj_and_metadata(tmp_path):
     assert "v " in obj and "f " in obj
     assert meta["crs"] == "EPSG:32642"
     assert meta["elevation_max"] > meta["elevation_min"]
+    contours = out / "contours.geojson"
+    subprocess.run([sys.executable, str(ROOT / "contours.py"), str(dem),
+                    "--out", str(contours), "--interval", "5"], check=True)
+    geojson = json.loads(contours.read_text())
+    assert geojson["type"] == "FeatureCollection"
+    assert len(geojson["features"]) > 0
 
 
 def test_episode_pack_and_youtube_metadata(tmp_path):
