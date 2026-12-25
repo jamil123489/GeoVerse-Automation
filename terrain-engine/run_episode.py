@@ -42,7 +42,7 @@ def main():
          "--interval", a.contour_interval])
     video = a.out / "geoverse-flyover.mp4"
     run([a.blender, "-b", "-P", "blender_scene.py", "--", "--mesh",
-         terrain_dir / "terrain.obj", "--metadata", terrain_dir / "terrain-metadata.json",
+         terrain_dir / "terrain.obj", "--metadata", terrain_dir / "terrain-metadata.json", "--contours", terrain_dir / "contours.geojson",
          "--output", video, "--seconds", a.seconds, "--fps", a.fps,
          "--resolution", a.resolution])
     final_video = video
