@@ -359,6 +359,8 @@ Architecture decisions and planned work are in the [project plan](docs/PROJE_PLA
 
 ---
 
+- [Afghanistan borders animated map documentary (FA)](docs/GEOVERSE_AFGHANISTAN_BORDERS_MOTION-fa.md) — web-sourced archival maps, animated zoom/pan, cross-fades and GitHub Actions cloud rendering.
+
 ## GeoVerse channel system
 
 This repository also contains the channel-specific operating system for **GeoVerse (@GeoVerse12)**:
