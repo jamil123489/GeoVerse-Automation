@@ -1,0 +1,65 @@
+{
+  "profile_name": "GeoVerse Terrain Documentary",
+  "version": "1.0",
+  "reference_style": "photorealistic 3D terrain flyover with explanatory cartography",
+  "reference_observation": {
+    "aspect_ratio": "16:9",
+    "resolution": "1260x720",
+    "fps": 24,
+    "duration_seconds": 15.17,
+    "video_codec": "h264",
+    "audio_codec": "aac"
+  },
+  "production_target": {
+    "aspect_ratio": "16:9",
+    "resolution": "1920x1080",
+    "fps": 25,
+    "container": "mp4",
+    "video_codec": "h264",
+    "audio_codec": "aac"
+  },
+  "visual": {
+    "terrain": "real DEM-derived terrain mesh",
+    "texture": "licensed satellite imagery or high-quality terrain texture",
+    "camera": "continuous oblique aerial flyover with smooth keyframed push-in, valley pass and gentle orbit",
+    "contours": {
+      "enabled": true,
+      "style": "thin semi-transparent pale cyan/white lines",
+      "must_derive_from": "validated DEM"
+    },
+    "highlight": {
+      "enabled": true,
+      "color": "#55E6E0",
+      "must_derive_from": "verified vector feature"
+    },
+    "labels": {
+      "language": "English",
+      "style": "clean uppercase sans-serif",
+      "placement": "geographically anchored callout"
+    },
+    "lighting": "natural directional sunlight with realistic shadows",
+    "palette": "natural earth, rock, snow and sky; restrained cyan annotation"
+  },
+  "channel": {
+    "name": "GeoVerse",
+    "narration_language": "Dari",
+    "subtitle_language": "English",
+    "titles_descriptions_map_labels": "English"
+  },
+  "documentation": {
+    "save_sources": true,
+    "save_claims": true,
+    "save_data_manifest": true,
+    "save_asset_licenses": true,
+    "save_storyboard": true,
+    "save_scene_settings": true,
+    "save_qa_report": true
+  },
+  "guardrails": [
+    "Do not copy HeyGen branding or watermark.",
+    "Do not fabricate terrain, routes, coordinates, elevations or historical borders.",
+    "Mark illustrative data as schematic.",
+    "Prefer free and open-source tools; do not activate paid APIs without explicit approval.",
+    "Human approval required before public upload."
+  ]
+}
