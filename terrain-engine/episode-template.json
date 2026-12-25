@@ -1,0 +1,40 @@
+{
+  "episode": {
+    "id": "GV-001",
+    "title_en": "Hindu Kush: The Mountain Backbone of Afghanistan",
+    "title_fa": "هندوکش؛ ستون فقرات کوهستانی افغانستان",
+    "description_en": "A geographic flyover exploring the landforms of the Hindu Kush. Elevation and geographic claims must be checked against the cited datasets.",
+    "narration_language": "Dari",
+    "subtitle_language": "English",
+    "fps": 25,
+    "resolution": 1920
+  },
+  "scenes": [
+    {
+      "id": "S01",
+      "duration": 12,
+      "visual": "Oblique DEM terrain flyover; establish the mountain relief.",
+      "narration_fa": "رشته‌کوه هندوکش یکی از مهم‌ترین ساختارهای طبیعی افغانستان است.",
+      "subtitle_en": "The Hindu Kush is one of Afghanistan's major mountain systems.",
+      "claims": ["The Hindu Kush is a major mountain system in Afghanistan."],
+      "sources": []
+    },
+    {
+      "id": "S02",
+      "duration": 12,
+      "visual": "Move across the terrain model; add verified place labels in the editing stage.",
+      "narration_fa": "برای بررسی دقیق این منطقه، باید از داده‌های ارتفاعی و نقشه‌های معتبر استفاده کنیم.",
+      "subtitle_en": "Reliable elevation data and maps are essential for geographic analysis.",
+      "claims": ["Terrain visualization is derived from the selected DEM."],
+      "sources": []
+    }
+  ],
+  "assets": {
+    "dem_path": "data/dem/hindu-kush.tif",
+    "dem_source_url": "",
+    "dem_license": "",
+    "access_date": "",
+    "vertical_datum": "",
+    "horizontal_crs": ""
+  }
+}
