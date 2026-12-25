@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Compile Python sources
-        run: python -m py_compile terrain-engine/build_terrain.py terrain-engine/blender_scene.py
+        run: python -m py_compile terrain-engine/build_terrain.py terrain-engine/blender_scene.py terrain-engine/episode_pack.py terrain-engine/quality_check.py terrain-engine/run_episode.py\n      - name: Validate sample episode pack\n        run: python terrain-engine/episode_pack.py terrain-engine/episode-template.json --out /tmp/geoverse-episode-check
