@@ -36,7 +36,7 @@ def main():
            (Vector((sx*.05,-sy*.60,sz+span*.48)),Vector((sx*.05,0,0))),
            (Vector((sx*.42,-sy*.22,sz+span*.55)),Vector((sx*.18,0,0)))]
     scene=bpy.context.scene
-    scene.render.engine="BLENDER_EEVEE_NEXT" if hasattr(bpy.types,"BLENDER_EEVEE_NEXT") else "BLENDER_EEVEE"
+    scene.render.engine="BLENDER_EEVEE_NEXT" if bpy.app.version >= (4,2,0) else "BLENDER_EEVEE"
     scene.render.resolution_x=a.resolution; scene.render.resolution_y=int(a.resolution*9/16)
     scene.render.resolution_percentage=100; scene.render.fps=a.fps
     scene.frame_start=1; scene.frame_end=max(2,a.fps*a.seconds)
