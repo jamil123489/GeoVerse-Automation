@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Build a map-led Afghanistan borders documentary with researched web maps and animated camera moves."""
+from __future__ import annotations
+import argparse, csv, html, json, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
+from pathlib import Path
+
+API = "https://commons.wikimedia.org/w/api.php"
+UA = "GeoVerse-Afghanistan-Borders/1.0 (educational documentary)"
+TOKENS = ("public domain", "cc0", "cc by", "cc-by", "cc by-sa", "cc-by-sa")
+SHOTS = [
+ {"year":"1843","title":"Afghanistan in the nineteenth century","query":"Map of Afghanistan William Henry Dennie 1843","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
+ {"year":"1879","title":"Geography before boundary demarcation","query":"Afghanistan map 1879 Jackson Wyndham","caption":"BEFORE MODERN BORDER DEMARCATION"},
+ {"year":"1885","title":"The Great Game and northern frontier","query":"Afghanistan Afghan Boundary Commission map 1885","caption":"THE NORTHERN FRONTIER • 1880s"},
+ {"year":"1895","title":"The Pamir boundary","query":"Pamir boundary commission map 1895 Afghanistan","caption":"THE PAMIR REGION • 1895"},
+ {"year":"1893","title":"The Durand Agreement","query":"Durand Line Afghanistan map 1893 historical","caption":"THE DURAND AGREEMENT • 1893"},
+ {"year":"1912","title":"Afghanistan in early twentieth-century maps","query":"Afghanistan map 1912 War Office","caption":"AFGHANISTAN • 1912"},
+ {"year":"2008","title":"Modern administrative map","query":"Afghanistan administrative divisions map 2008 CIA","caption":"MODERN AFGHANISTAN"},
+]
+def request_json(params):
+ url=API+"?"+urllib.parse.urlencode(params)
+ req=urllib.request.Request(url,headers={"User-Agent":UA})
+ with urllib.request.urlopen(req,timeout=45) as r: return json.loads(r.read().decode("utf-8"))
+def clean(v): return re.sub(r"<[^>]+>","",html.unescape(v or "")).strip()
+def mv(meta,key):
+ x=meta.get(key,{})
+ return clean(x.get("value","")) if isinstance(x,dict) else ""
+def permitted(name):
+ v=(name or "").lower().strip()
+ if not v or "noncommercial" in v or "no derivatives" in v or re.search(r"\b(nc|nd)\b",v): return False
+ return any(t in v for t in TOKENS)
+def search_map(query,seen):
+ data=request_json({"action":"query","generator":"search","gsrsearch":query+" filetype:bitmap","gsrnamespace":6,"gsrlimit":30,"prop":"imageinfo","iiprop":"url|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
+ terms=[w.lower() for w in re.findall(r"[a-z0-9]+",query) if len(w)>2]
+ found=[]
+ for page in data.get("query",{}).get("pages",[]):
+  title=page.get("title","")
+  if title in seen: continue
+  info=(page.get("imageinfo") or [{}])[0]; meta=info.get("extmetadata",{}); lic=mv(meta,"LicenseShortName")
+  if not permitted(lic): continue
+  url=info.get("thumburl") or info.get("url")
+  if not url: continue
+  text=(title+" "+mv(meta,"ImageDescription")).lower()
+  score=sum(2 for term in terms if term in text)
+  found.append((score,{"title":title,"url":url,"page":info.get("descriptionurl",""),"author":mv(meta,"Artist") or mv(meta,"Credit"),"license":lic,"license_url":mv(meta,"LicenseUrl")}))
+ found.sort(key=lambda x:x[0],reverse=True)
+ return found[0][1] if found else None
+def download(url,path):
+ req=urllib.request.Request(url,headers={"User-Agent":UA})
+ with urllib.request.urlopen(req,timeout=120) as r,path.open("wb") as f: shutil.copyfileobj(r,f)
+def run(cmd): subprocess.run(cmd,check=True)
+def esc(path): return str(path.resolve()).replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
+def main():
+ p=argparse.ArgumentParser(description=__doc__)
+ p.add_argument("--output",default="output/afghanistan-borders-documentary.mp4")
+ p.add_argument("--seconds-per-shot",type=float,default=7.0)
+ p.add_argument("--fps",type=int,default=25); p.add_argument("--width",type=int,default=1920); p.add_argument("--height",type=int,default=1080)
+ p.add_argument("--voice"); p.add_argument("--subtitles"); p.add_argument("--max-shots",type=int,default=7)
+ a=p.parse_args()
+ if not shutil.which("ffmpeg"): print("ERROR: FFmpeg is required.",file=sys.stderr); return 2
+ if a.seconds_per_shot<3 or a.max_shots<2: p.error("Use at least 3 seconds and 2 shots.")
+ out=Path(a.output).resolve(); work=out.parent/(out.stem+"_production")
+ images,clips,labels=work/"images",work/"clips",work/"labels"
+ for d in (images,clips,labels,out.parent): d.mkdir(parents=True,exist_ok=True)
+ chosen=[]; seen=set()
+ for shot in SHOTS[:a.max_shots]:
+  print("Searching:",shot["query"],flush=True)
+  try: asset=search_map(shot["query"],seen)
+  except Exception as e: print("Search error:",e,file=sys.stderr); asset=None
+  if asset:
+   seen.add(asset["title"]); chosen.append((shot,asset)); print("Selected:",asset["title"],asset["license"],flush=True)
+  else: print("No licensed match; skipped:",shot["year"],file=sys.stderr)
+  time.sleep(.2)
+ downloaded=[]
+ for i,(shot,asset) in enumerate(chosen,1):
+  ext=Path(urllib.parse.urlparse(asset["url"]).path).suffix.lower()
+  if ext not in (".jpg",".jpeg",".png",".webp",".tif",".tiff"): ext=".jpg"
+  dest=images/f"map_{i:02d}{ext}"
+  try: download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
+  except Exception as e: print("Download failed:",asset["title"],e,file=sys.stderr)
+ if len(downloaded)<2: print("ERROR: Fewer than two licensed maps downloaded.",file=sys.stderr); return 3
+ with (work/"credits.csv").open("w",newline="",encoding="utf-8-sig") as f:
+  fields=["year","scene","title","author","license","license_url","source_page","download_url"]; w=csv.DictWriter(f,fieldnames=fields); w.writeheader()
+  for s,x in downloaded: w.writerow({"year":s["year"],"scene":s["title"],"title":x["title"],"author":x["author"],"license":x["license"],"license_url":x["license_url"],"source_page":x["page"],"download_url":x["url"]})
+ frames=round(a.seconds_per_shot*a.fps); font=next((x for x in [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),Path("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf")] if x.exists()),None)
+ clip_paths=[]
+ for i,(shot,asset) in enumerate(downloaded,1):
+  clip=clips/f"shot_{i:02d}.mp4"; lab=labels/f"label_{i:02d}.txt"; lab.write_text(shot["caption"],encoding="utf-8")
+  mode=i%4; zoom="min(1.0+0.00075*on,1.13)" if mode in (1,3) else "max(1.13-0.00075*on,1.0)"
+  if mode==0: x=f"(iw-iw/zoom)*(0.18+0.64*on/{frames})"; y="(ih-ih/zoom)*0.35"
+  elif mode==1: x=f"(iw-iw/zoom)*(0.72-0.48*on/{frames})"; y=f"(ih-ih/zoom)*(0.25+0.35*on/{frames})"
+  elif mode==2: x=f"(iw-iw/zoom)*(0.15+0.7*on/{frames})"; y=f"(ih-ih/zoom)*(0.65-0.35*on/{frames})"
+  else: x="(iw-iw/zoom)*0.5"; y=f"(ih-ih/zoom)*(0.75-0.5*on/{frames})"
+  vf=[f"scale={a.width*2}:{a.height*2}:force_original_aspect_ratio=increase",f"crop={a.width*2}:{a.height*2}",f"zoompan=z='{zoom}':x='{x}':y='{y}':d={frames}:s={a.width}x{a.height}:fps={a.fps}","eq=contrast=1.04:saturation=0.88:brightness=-0.015"]
+  if font:
+   vf += [f"drawtext=fontfile='{esc(font)}':textfile='{esc(lab)}':fontcolor=white:fontsize=38:x=72:y=h-132:box=1:boxcolor=black@0.52:boxborderw=18",f"drawtext=fontfile='{esc(font)}':text='GEOVERSE  /  AFGHANISTAN':fontcolor=white@0.82:fontsize=22:x=72:y=64"]
+  run(["ffmpeg","-y","-hide_banner","-loglevel","error","-loop","1","-i",str(shot["image_path"]),"-vf",",".join(vf),"-frames:v",str(frames),"-an","-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",str(clip)])
+  clip_paths.append(clip); print(f"Rendered moving shot {i}/{len(downloaded)}",flush=True)
+ inputs=[]
+ for c in clip_paths: inputs += ["-i",str(c)]
+ graph=[]; last="[0:v]"; offset=a.seconds_per_shot-.65
+ for i in range(1,len(clip_paths)):
+  label=f"[xf{i}]"; graph.append(f"{last}[{i}:v]xfade=transition=fade:duration=0.65:offset={offset*i}{label}"); last=label
+ cmd=["ffmpeg","-y","-hide_banner","-loglevel","error",*inputs,"-filter_complex",";".join(graph),"-map",last]
+ if a.voice: cmd += ["-i",str(Path(a.voice).resolve()),"-map",f"{len(clip_paths)}:a:0","-c:a","aac","-b:a","192k","-shortest"]
+ else: cmd += ["-an"]
+ if a.subtitles: cmd += ["-vf",f"subtitles='{esc(Path(a.subtitles))}'"]
+ cmd += ["-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-movflags","+faststart",str(out)]
+ run(cmd)
+ print("VIDEO:",out); print("MAPS:",len(clip_paths)); print("CREDITS:",work/"credits.csv")
+ return 0
+if __name__=="__main__": raise SystemExit(main())
