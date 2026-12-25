@@ -1,0 +1,20 @@
+name: Terrain engine checks
+on:
+  push:
+    paths:
+      - "terrain-engine/**"
+      - ".github/workflows/terrain-engine-check.yml"
+  pull_request:
+    paths:
+      - "terrain-engine/**"
+      - ".github/workflows/terrain-engine-check.yml"
+jobs:
+  python-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python sources
+        run: python -m py_compile terrain-engine/build_terrain.py terrain-engine/blender_scene.py
