@@ -69,7 +69,7 @@ def search_map(query,seen):
    mime=(info.get("mime") or "").lower()
    # Do not mistake PDF book covers, SVG emblems, flags or other non-map artwork for map images.
    if ext in (".pdf",".svg",".djvu",".gif") or (mime and not mime.startswith("image/")): continue
-   if re.search(r"\\b(flag|flagmap|coat of arms|emblem|seal|banner|front cover|book cover)\\b",text): continue
+   if re.search(r"\b(flag|flagmap|coat of arms|emblem|seal|banner|front cover|book cover)\b",text): continue
    score=sum(2 for term in terms if term in text)
    candidates.append((score,{"title":title,"url":url,"page":info.get("descriptionurl",""),"author":mv(meta,"Artist") or mv(meta,"Credit"),"license":lic,"license_url":mv(meta,"LicenseUrl")}))
   if candidates: break
