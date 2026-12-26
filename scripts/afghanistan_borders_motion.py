@@ -159,7 +159,6 @@ def main():
   ]
   downloaded=[]
   for i,(shot,asset) in enumerate(archive_fallback,1):
-   if len(downloaded)>=2: break
    dest=images/f"loc_fallback_{i:02d}.jpg"
    try:
     download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
