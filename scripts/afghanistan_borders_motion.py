@@ -101,6 +101,7 @@ def download(url,path):
 def create_osm_views(images_dir):
  z=5; xs=range(20,24); ys=range(11,14); tile_size=256
  mosaic=Image.new("RGB",(len(xs)*tile_size,len(ys)*tile_size),(238,238,238))
+ carto_used=False
  for x in xs:
   for y in ys:
    data=None
@@ -108,10 +109,11 @@ def create_osm_views(images_dir):
          f"https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"]
    for tile_url in urls:
     try:
-     req=urllib.request.Request(tile_url,headers={"User-Agent":"GeoVerse educational documentary contact: geoverse@example.org","Accept":"image/png"})
+     req=urllib.request.Request(tile_url,headers={"User-Agent":"GeoVerse-Automation/1.0 (https://github.com/jamil123489/GeoVerse-Automation)","Accept":"image/png"})
      with urllib.request.urlopen(req,timeout=45) as response:
       if not response.headers.get("Content-Type","").lower().startswith("image/"): raise ValueError("Map tile endpoint did not return an image")
       data=response.read()
+     if "cartocdn" in tile_url: carto_used=True
      break
     except Exception as exc:
      print("Tile source unavailable:",tile_url,exc,file=sys.stderr)
@@ -131,7 +133,8 @@ def create_osm_views(images_dir):
   crop=mosaic.crop((int(px(west)),int(py(42)),int(px(east)),int(py(25))))
   draw=ImageDraw.Draw(crop)
   draw.rectangle((0,crop.height-24,crop.width,crop.height),fill=(255,255,255))
-  draw.text((8,crop.height-19),"© OpenStreetMap contributors",fill=(45,45,45))
+  attribution="© OpenStreetMap contributors" + (" • © CARTO" if carto_used else "")
+  draw.text((8,crop.height-19),attribution,fill=(45,45,45))
   path=images_dir/f"modern_osm_{idx}.png"; crop.save(path,optimize=True)
   shot={"year":"present","title":title,"query":"OpenStreetMap current Afghanistan borders","caption":caption,"image_path":path}
   asset={"title":title,"url":"https://www.openstreetmap.org/#map=5/34.5/66.0","page":"https://www.openstreetmap.org/copyright","author":"OpenStreetMap contributors","license":"Open Database License (ODbL) 1.0","license_url":"https://www.openstreetmap.org/copyright"}
