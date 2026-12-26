@@ -1,0 +1,40 @@
+brand: GeoVerse
+topic: "Replace with a precise geography question"
+central_question: "What should the viewer understand by the end?"
+audience: curious general audience
+formats:
+  - short
+  - long
+language:
+  narration: Dari (Afghan Persian)
+  subtitles: English
+  titles_descriptions_labels: English
+short:
+  aspect_ratio: "9:16"
+  duration_seconds: "25-45"
+  structure:
+    - visual_hook_and_question
+    - one_core_explanation
+    - evidence_map
+    - concise_payoff
+long:
+  aspect_ratio: "16:9"
+  duration_minutes: "6-10"
+  structure:
+    - cold_open
+    - geographic_context
+    - evidence_and_explanation
+    - map_or_satellite_visual_proof
+    - conclusion
+visuals:
+  preferred: [QGIS, GeoPandas, Blender, Manim, FFmpeg]
+  source_first: true
+  political_flags_or_slogans: false
+quality_gates:
+  factual_claims_cited: true
+  geographic_data_date_recorded: true
+  asset_licences_recorded: true
+  subtitles_human_reviewed: true
+  audio_listened_to: true
+  final_video_playback_checked: true
+  owner_approval_before_publication: true
