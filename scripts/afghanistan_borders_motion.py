@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a map-led Afghanistan borders documentary with researched web maps and animated camera moves."""
 from __future__ import annotations
-import argparse, csv, html, json, re, shutil, subprocess, sys, time, urllib.parse, urllib.request
+import argparse, csv, html, json, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 API = "https://commons.wikimedia.org/w/api.php"
@@ -18,8 +18,23 @@ SHOTS = [
 ]
 def request_json(params):
  url=API+"?"+urllib.parse.urlencode(params)
- req=urllib.request.Request(url,headers={"User-Agent":UA})
- with urllib.request.urlopen(req,timeout=45) as r: return json.loads(r.read().decode("utf-8"))
+ for attempt in range(5):
+  req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json"})
+  try:
+   with urllib.request.urlopen(req,timeout=45) as response:
+    return json.loads(response.read().decode("utf-8"))
+  except urllib.error.HTTPError as exc:
+   if exc.code not in (429,500,502,503,504) or attempt==4: raise
+   retry=exc.headers.get("Retry-After")
+   delay=max(float(retry),2**attempt*2) if retry and retry.isdigit() else 2**attempt*2
+   print(f"Wikimedia HTTP {exc.code}; retrying in {delay:.0f}s ({attempt+1}/4)",file=sys.stderr,flush=True)
+   time.sleep(min(delay,30))
+  except (urllib.error.URLError,TimeoutError) as exc:
+   if attempt==4: raise
+   delay=2**attempt*2
+   print(f"Wikimedia connection issue; retrying in {delay}s ({attempt+1}/4): {exc}",file=sys.stderr,flush=True)
+   time.sleep(delay)
+ raise RuntimeError("Wikimedia API retry limit reached")
 def clean(v): return re.sub(r"<[^>]+>","",html.unescape(v or "")).strip()
 def mv(meta,key):
  x=meta.get(key,{})
@@ -55,8 +70,19 @@ def search_map(query,seen):
  candidates.sort(key=lambda x:x[0],reverse=True)
  return candidates[0][1] if candidates else None
 def download(url,path):
- req=urllib.request.Request(url,headers={"User-Agent":UA})
- with urllib.request.urlopen(req,timeout=120) as r,path.open("wb") as f: shutil.copyfileobj(r,f)
+ req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+ for attempt in range(3):
+  try:
+   with urllib.request.urlopen(req,timeout=120) as response, path.open("wb") as f:
+    shutil.copyfileobj(response,f)
+   if path.stat().st_size < 12000:
+    path.unlink(missing_ok=True)
+    raise ValueError("Downloaded file is too small to be a usable map image")
+   return
+  except Exception:
+   path.unlink(missing_ok=True)
+   if attempt==2: raise
+   time.sleep(2**attempt*2)
 def run(cmd): subprocess.run(cmd,check=True)
 def esc(path): return str(path.resolve()).replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
 def main():
@@ -121,10 +147,18 @@ def main():
  graph=[]; last="[0:v]"; offset=a.seconds_per_shot-.65
  for i in range(1,len(clip_paths)):
   label=f"[xf{i}]"; graph.append(f"{last}[{i}:v]xfade=transition=fade:duration=0.65:offset={offset*i}{label}"); last=label
+ if a.subtitles:
+  subtitle_path=Path(a.subtitles).resolve()
+  if not subtitle_path.exists(): print("ERROR: Subtitle file not found:",subtitle_path,file=sys.stderr); return 4
+  graph.append(f"{last}subtitles='{esc(subtitle_path)}'[vout]")
+  last="[vout]"
+ total_duration=a.seconds_per_shot*len(clip_paths)
  cmd=["ffmpeg","-y","-hide_banner","-loglevel","error",*inputs,"-filter_complex",";".join(graph),"-map",last]
- if a.voice: cmd += ["-i",str(Path(a.voice).resolve()),"-map",f"{len(clip_paths)}:a:0","-c:a","aac","-b:a","192k","-shortest"]
- else: cmd += ["-an"]
- if a.subtitles: cmd += ["-vf",f"subtitles='{esc(Path(a.subtitles))}'"]
+ if a.voice:
+  voice_path=Path(a.voice).resolve()
+  if not voice_path.exists(): print("ERROR: Voice file not found:",voice_path,file=sys.stderr); return 5
+  cmd += ["-i",str(voice_path),"-map",f"{len(clip_paths)}:a:0","-af","apad","-c:a","aac","-b:a","192k","-t",f"{total_duration:.2f}"]
+ else: cmd += ["-an","-t",f"{total_duration:.2f}"]
  cmd += ["-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-movflags","+faststart",str(out)]
  run(cmd)
  print("VIDEO:",out); print("MAPS:",len(clip_paths)); print("CREDITS:",work/"credits.csv")
