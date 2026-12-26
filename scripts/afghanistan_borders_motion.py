@@ -165,11 +165,14 @@ def main():
   graph.append(f"{last}subtitles='{esc(subtitle_path)}'[vout]")
   last="[vout]"
  total_duration=a.seconds_per_shot*len(clip_paths)
- cmd=["ffmpeg","-y","-hide_banner","-loglevel","error",*inputs,"-filter_complex",";".join(graph),"-map",last]
+ cmd=["ffmpeg","-y","-hide_banner","-loglevel","error",*inputs]
  if a.voice:
   voice_path=Path(a.voice).resolve()
   if not voice_path.exists(): print("ERROR: Voice file not found:",voice_path,file=sys.stderr); return 5
-  cmd += ["-i",str(voice_path),"-map",f"{len(clip_paths)}:a:0","-af","apad","-c:a","aac","-b:a","192k","-t",f"{total_duration:.2f}"]
+  cmd += ["-i",str(voice_path)]
+ cmd += ["-filter_complex",";".join(graph),"-map",last]
+ if a.voice:
+  cmd += ["-map",f"{len(clip_paths)}:a:0","-af","apad","-c:a","aac","-b:a","192k","-t",f"{total_duration:.2f}"]
  else: cmd += ["-an","-t",f"{total_duration:.2f}"]
  cmd += ["-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-movflags","+faststart",str(out)]
  run(cmd)
