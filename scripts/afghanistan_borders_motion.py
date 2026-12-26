@@ -65,17 +65,28 @@ def search_map(query,seen):
    url=info.get("thumburl") or info.get("url")
    if not url: continue
    text=(title+" "+mv(meta,"ImageDescription")).lower()
+   ext=Path(urllib.parse.urlparse(url).path).suffix.lower()
+   mime=(info.get("mime") or "").lower()
+   # Do not mistake PDF book covers, SVG emblems, flags or other non-map artwork for map images.
+   if ext in (".pdf",".svg",".djvu",".gif") or (mime and not mime.startswith("image/")): continue
+   if re.search(r"\\b(flag|flagmap|coat of arms|emblem|seal|banner|front cover|book cover)\\b",text): continue
    score=sum(2 for term in terms if term in text)
    candidates.append((score,{"title":title,"url":url,"page":info.get("descriptionurl",""),"author":mv(meta,"Artist") or mv(meta,"Credit"),"license":lic,"license_url":mv(meta,"LicenseUrl")}))
   if candidates: break
  candidates.sort(key=lambda x:x[0],reverse=True)
  return candidates[0][1] if candidates else None
 def download(url,path):
- req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+ headers={"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+          "Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+          "Referer":"https://www.loc.gov/" if "loc.gov" in url else "https://commons.wikimedia.org/"}
+ req=urllib.request.Request(url,headers=headers)
  for attempt in range(3):
   try:
-   with urllib.request.urlopen(req,timeout=120) as response, path.open("wb") as f:
-    shutil.copyfileobj(response,f)
+   with urllib.request.urlopen(req,timeout=120) as response:
+    content_type=response.headers.get("Content-Type","").lower()
+    if not content_type.startswith("image/"):
+     raise ValueError(f"Expected an image response, received {content_type or 'unknown content type'}")
+    with path.open("wb") as f: shutil.copyfileobj(response,f)
    if path.stat().st_size < 12000:
     path.unlink(missing_ok=True)
     raise ValueError("Downloaded file is too small to be a usable map image")
@@ -188,7 +199,7 @@ def main():
   if not subtitle_path.exists(): print("ERROR: Subtitle file not found:",subtitle_path,file=sys.stderr); return 4
   graph.append(f"{last}subtitles='{esc(subtitle_path)}'[vout]")
   last="[vout]"
- total_duration=a.seconds_per_shot*len(clip_paths)
+ total_duration=a.seconds_per_shot*len(clip_paths)-0.65*(len(clip_paths)-1)
  cmd=["ffmpeg","-y","-hide_banner","-loglevel","error",*inputs]
  if a.voice:
   voice_path=Path(a.voice).resolve()
