@@ -45,31 +45,31 @@ jobs:
           espeak-ng -v fa -s 128 -p 38 -a 170 -f output/narration-fa.txt -w output/afghanistan-borders-dari.wav
           cat > output/afghanistan-borders-en.srt <<'EOF'
           1
-          00:00:00,000 --> 00:00:12,000
+          00:00:00,000 --> 00:00:11,350
           In 1747, Ahmad Shah Durrani founded the Durrani state.
 
           2
-          00:00:12,000 --> 00:00:24,000
+          00:00:11,350 --> 00:00:22,700
           The territory of that era did not match today's borders.
 
           3
-          00:00:24,000 --> 00:00:36,000
+          00:00:22,700 --> 00:00:34,050
           In the 19th century, Afghanistan became central to the Great Game.
 
           4
-          00:00:36,000 --> 00:00:48,000
+          00:00:34,050 --> 00:00:45,400
           Boundary commissions examined parts of the northern frontier in the 1880s.
 
           5
-          00:00:48,000 --> 00:01:00,000
+          00:00:45,400 --> 00:00:56,750
           The 1893 Durand Agreement defined the boundary with British India.
 
           6
-          00:01:00,000 --> 00:01:12,000
+          00:00:56,750 --> 00:01:08,100
           Western and northern border sections were later settled through separate processes.
 
           7
-          00:01:12,000 --> 00:01:24,000
+          00:01:08,100 --> 00:01:20,120
           Today's borders reflect a long and complex historical process.
           EOF
       - name: Render animated map documentary
