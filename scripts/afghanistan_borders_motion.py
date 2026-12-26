@@ -11,8 +11,8 @@ SHOTS = [
  {"year":"1843","title":"Afghanistan in the nineteenth century","query":"Map of Afghanistan William Henry Dennie 1843","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
  {"year":"1879","title":"Geography before boundary demarcation","query":"Afghanistan map 1879 Jackson Wyndham","caption":"BEFORE MODERN BORDER DEMARCATION"},
  {"year":"1885","title":"The Great Game and northern frontier","query":"Afghanistan Afghan Boundary Commission map 1885","caption":"THE NORTHERN FRONTIER • 1880s"},
- {"year":"1895","title":"The Pamir boundary","query":"Pamir boundary commission map 1895 Afghanistan","caption":"THE PAMIR REGION • 1895"},
  {"year":"1893","title":"The Durand Agreement","query":"Durand Line Afghanistan map 1893 historical","caption":"THE DURAND AGREEMENT • 1893"},
+ {"year":"1895","title":"The Pamir boundary","query":"Pamir boundary commission map 1895 Afghanistan","caption":"THE PAMIR REGION • 1895"},
  {"year":"1912","title":"Afghanistan in early twentieth-century maps","query":"Afghanistan map 1912 War Office","caption":"AFGHANISTAN • 1912"},
  {"year":"2008","title":"Modern administrative map","query":"Afghanistan administrative divisions map 2008 CIA","caption":"MODERN AFGHANISTAN"},
 ]
