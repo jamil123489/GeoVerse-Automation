@@ -1,0 +1,47 @@
+name: GeoVerse Geography Production Kit
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Geography episode topic or central question"
+        required: true
+        type: string
+      format:
+        description: "Create a kit for Shorts, long-form, or both"
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - short
+          - long
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create production kit
+        run: |
+          python3 tools/geoverse_geo/prepare_episode.py \
+            --topic "$TOPIC" \
+            --format "$FORMAT" \
+            --output production
+        env:
+          TOPIC: ${{ inputs.topic }}
+          FORMAT: ${{ inputs.format }}
+      - name: Upload production kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoverse-geography-production-kit
+          path: production/
+          if-no-files-found: error
+          retention-days: 14
