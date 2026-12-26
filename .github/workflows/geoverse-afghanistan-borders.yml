@@ -31,6 +31,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install Pillow for open-map tile composition
+        run: python -m pip install --upgrade Pillow
+      - name: Validate documentary renderer
+        run: python -m py_compile scripts/afghanistan_borders_motion.py
       - name: Create Dari narration and English subtitles
         shell: bash
         run: |
