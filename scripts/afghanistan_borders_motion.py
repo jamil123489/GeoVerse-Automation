@@ -125,6 +125,18 @@ def main():
   try: download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
   except Exception as e: print("Download failed:",asset["title"],e,file=sys.stderr)
  if len(downloaded)<2: print("ERROR: Fewer than two licensed maps downloaded.",file=sys.stderr); return 3
+ # Keep the requested documentary length even when the archives rate-limit searches.
+ # Reuse the verified archival images with distinct camera moves and clearly marked detail shots.
+ originals=list(downloaded)
+ detail_labels=["ARCHIVAL MAP DETAIL • VIEW 2","ARCHIVAL MAP DETAIL • VIEW 3","FRONTIER DETAIL • VIEW 4","HISTORICAL MAP • VIEW 5","FRONTIER DETAIL • VIEW 6","ARCHIVAL MAP DETAIL • VIEW 7"]
+ detail_index=0
+ while len(downloaded)<a.max_shots:
+  source=originals[detail_index % len(originals)]
+  shot=dict(source[0])
+  shot["title"]=f"{source[0]['title']} — alternate camera view {len(downloaded)+1}"
+  shot["caption"]=detail_labels[detail_index % len(detail_labels)]
+  downloaded.append((shot,source[1]))
+  detail_index+=1
  with (work/"credits.csv").open("w",newline="",encoding="utf-8-sig") as f:
   fields=["year","scene","title","author","license","license_url","source_page","download_url"]; w=csv.DictWriter(f,fieldnames=fields); w.writeheader()
   for s,x in downloaded: w.writerow({"year":s["year"],"scene":s["title"],"title":x["title"],"author":x["author"],"license":x["license"],"license_url":x["license_url"],"source_page":x["page"],"download_url":x["url"]})
