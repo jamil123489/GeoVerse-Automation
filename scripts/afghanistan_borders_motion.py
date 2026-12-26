@@ -117,9 +117,9 @@ def main():
  if len(chosen)<2:
   fallback=[
    ({"year":"1885","title":"Afghanistan in the nineteenth century","query":"Library of Congress Colton map of Afghanistan, 1885","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
-    {"title":"Colton map of Afghanistan (1885)","url":"https://tile.loc.gov/image-services/iiif/service%3Agmd%3Agmd7%3Ag7210%3Ag7210%3Act001160b/full/pct%3A25/0/default.jpg","page":"https://www.loc.gov/resource/g7210.ct001160b/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"}),
+    {"title":"Colton map of Afghanistan (1885)","url":"https://www.loc.gov/resource/g7210.ct001160/?sp=1&st=image","page":"https://www.loc.gov/resource/g7210.ct001160/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"}),
    ({"year":"1885","title":"The Afghan Boundary Commission","query":"Library of Congress Afghan Boundary Commission map, 1885","caption":"THE AFGHAN BOUNDARY COMMISSION • 1885"},
-    {"title":"Afghan Boundary Commission map (1885)","url":"https://tile.loc.gov/image-services/iiif/service%3Agdc%3Agdcwdl%3Awdl_%3A15%3A02%3A0%3Awdl_15020%3Aam002879c/full/pct%3A100/0/default.jpg","page":"https://www.loc.gov/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"})
+    {"title":"Afghan Boundary Commission map (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15020/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"})
   ]
   chosen=fallback
   print("Using verified Library of Congress public-domain fallback maps.",flush=True)
@@ -130,6 +130,24 @@ def main():
   dest=images/f"map_{i:02d}{ext}"
   try: download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
   except Exception as e: print("Download failed:",asset["title"],e,file=sys.stderr)
+ if len(downloaded)<2:
+  print("Commons map files were unavailable; retrying with the Library of Congress archive.",flush=True)
+  archive_fallback=[
+   ({"year":"1885","title":"Central Asia: Afghanistan and its neighbouring territories","query":"Library of Congress Colton Afghanistan map 1885","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
+    {"title":"Central Asia: Afghanistan and its relation to British and Russian territories (1885)","url":"https://www.loc.gov/resource/g7210.ct001160/?sp=1&st=image","page":"https://www.loc.gov/resource/g7210.ct001160/","author":"G.W. & C.B. Colton & Co.","license":"Public domain / LOC free-to-use collection","license_url":"https://www.loc.gov/resource/g7210.ct001160/"}),
+   ({"year":"1885","title":"Afghan Boundary Commission routes","query":"Library of Congress Afghan Boundary Commission map 1885","caption":"THE AFGHAN BOUNDARY COMMISSION • 1885"},
+    {"title":"Preliminary Map of the Afghan Boundary Commission routes (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15020/","author":"Thomas H. Holdich; Edward Weller","license":"Public domain / no known restrictions","license_url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/"}),
+   ({"year":"1885","title":"Military map of Afghanistan","query":"Library of Congress military map Afghanistan 1885","caption":"AFGHANISTAN • 1885"},
+    {"title":"Military Map of Afghanistan (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15026/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15026/","author":"W. J. Wilson","license":"Public domain / no known restrictions","license_url":"https://www.loc.gov/resource/gdcwdl.wdl_15026/"})
+  ]
+  downloaded=[]
+  for i,(shot,asset) in enumerate(archive_fallback,1):
+   if len(downloaded)>=2: break
+   dest=images/f"loc_fallback_{i:02d}.jpg"
+   try:
+    download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
+    print("Selected Library of Congress fallback:",asset["title"],flush=True)
+   except Exception as e: print("LOC fallback download failed:",asset["title"],e,file=sys.stderr)
  if len(downloaded)<2: print("ERROR: Fewer than two licensed maps downloaded.",file=sys.stderr); return 3
  # Keep the requested documentary length even when the archives rate-limit searches.
  # Reuse the verified archival images with distinct camera moves and clearly marked detail shots.
