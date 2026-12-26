@@ -154,20 +154,22 @@ def main():
  out=Path(a.output).resolve(); work=out.parent/(out.stem+"_production")
  images,clips,labels=work/"images",work/"clips",work/"labels"
  for d in (images,clips,labels,out.parent): d.mkdir(parents=True,exist_ok=True)
- chosen=[]; seen=set()
- for shot in SHOTS[:a.max_shots]:
-  print("Searching:",shot["query"],flush=True)
-  try: asset=search_map(shot["query"],seen)
-  except urllib.error.HTTPError as e:
-   print("Search error:",e,file=sys.stderr); asset=None
-   if e.code==429:
-    print("Wikimedia rate limit reached; switching to curated Library of Congress maps.",flush=True)
-    break
-  except Exception as e: print("Search error:",e,file=sys.stderr); asset=None
-  if asset:
-   seen.add(asset["title"]); chosen.append((shot,asset)); print("Selected:",asset["title"],asset["license"],flush=True)
-  else: print("No licensed match; skipped:",shot["year"],file=sys.stderr)
-  time.sleep(.2)
+ curated=[
+  ({"year":"1843","title":"Map of Afghanistan — William Henry Dennie","query":"Map of Afghanistan 1843","caption":"AFGHANISTAN • 1843"},
+   {"title":"Map of Afghanistan (William Henry Dennie), 1843","url":"https://upload.wikimedia.org/wikipedia/commons/9/95/Map_of_Afghanistan_%28William_Henry_Dennie%29.jpg","page":"https://commons.wikimedia.org/wiki/File:Map_of_Afghanistan_(William_Henry_Dennie).jpg","author":"William Henry Dennie; William Edward Steele","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
+  ({"year":"1860","title":"Afghanistan and Central Asia — 1860 reconstruction","query":"Afghanistan 1860 historical borders","caption":"CENTRAL ASIA • 1860"},
+   {"title":"Afghanistan 1860","url":"https://upload.wikimedia.org/wikipedia/commons/7/7b/Afghanistan_1860.png","page":"https://commons.wikimedia.org/wiki/File:Afghanistan_1860.png","author":"Noorullah21","license":"CC BY-SA 4.0","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"}),
+  ({"year":"1875","title":"Afghanistan circa 1875","query":"Map of Afghanistan circa 1875","caption":"AFGHANISTAN • CIRCA 1875"},
+   {"title":"Map of Afghanistan ca. 1875 (published 1879)","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Map_of_Afghanistan_ca_1875.png/1280px-Map_of_Afghanistan_ca_1875.png","page":"https://commons.wikimedia.org/wiki/File:Map_of_Afghanistan_ca_1875.png","author":"Josef Chavanne","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
+  ({"year":"1879","title":"Afghanistan map — Jackson and Wyndham","query":"Afghanistan map Jackson Wyndham 1879","caption":"AFGHANISTAN • 1879"},
+   {"title":"Afghanistan: a map (Jackson and Wyndham), 1879","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/Afghanistan_-_a_map_LOC_2004629229.jpg/1280px-Afghanistan_-_a_map_LOC_2004629229.jpg","page":"https://commons.wikimedia.org/wiki/File:Afghanistan_-_a_map_LOC_2004629229.jpg","author":"P. Jackson; W. Wyndham","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
+  ({"year":"1893","title":"Afghan frontier — Constable atlas","query":"Afghan frontier map 1893","caption":"THE AFGHAN FRONTIER • 1893"},
+   {"title":"Western Punjab and the Afghan Frontier, 1893","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Map_of_Western_Punjab_and_the_Afghan_Frontier_of_the_British_Indian_Empire%2C_from_the_Constable%27s_Hand_Atlas_of_India_%281893%29.jpg/1280px-Map_of_Western_Punjab_and_the_Afghan_Frontier_of_the_British_Indian_Empire%2C_from_the_Constable%27s_Hand_Atlas_of_India_%281893%29.jpg","page":"https://commons.wikimedia.org/wiki/File:Map_of_Western_Punjab_and_the_Afghan_Frontier_of_the_British_Indian_Empire,_from_the_Constable's_Hand_Atlas_of_India_(1893).jpg","author":"The Edinburgh Geographical Institute; John Bartholomew and Co.","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
+  ({"year":"1900","title":"Afghanistan and neighbouring countries","query":"Afghanistan neighbouring countries map 1900","caption":"AFGHANISTAN & NEIGHBOURS • 1900"},
+   {"title":"Afghanistan und seine Nachbarländer (1900)","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Afghanistan_und_seine_Nachbarl%C3%A4nder.jpg/1258px-Afghanistan_und_seine_Nachbarl%C3%A4nder.jpg","page":"https://commons.wikimedia.org/wiki/File:Afghanistan_und_seine_Nachbarländer.jpg","author":"Carl Flemming (Firm)","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"})
+ ]
+ chosen=curated[:max(1,a.max_shots-1)]
+ for shot,asset in chosen: print("Curated historical map:",asset["title"],asset["license"],flush=True)
  downloaded=[]
  for i,(shot,asset) in enumerate(chosen,1):
   ext=Path(urllib.parse.urlparse(asset["url"]).path).suffix.lower()
