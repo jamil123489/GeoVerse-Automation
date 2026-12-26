@@ -54,7 +54,7 @@ def search_map(query,seen):
   data=request_json({"action":"query","list":"search","srsearch":phrase,"srnamespace":6,"srlimit":40,"srwhat":"text","format":"json","formatversion":2})
   titles=[x.get("title","") for x in data.get("query",{}).get("search",[]) if x.get("title") and x.get("title") not in seen]
   if not titles: continue
-  meta_data=request_json({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
+  meta_data=request_json({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|mime|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
   for page in meta_data.get("query",{}).get("pages",[]):
    title=page.get("title","")
    if title in seen: continue
