@@ -3,6 +3,9 @@
 from __future__ import annotations
 import argparse, csv, html, json, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
+from io import BytesIO
+import math
+from PIL import Image, ImageDraw
 
 API = "https://commons.wikimedia.org/w/api.php"
 UA = "GeoVerse-Afghanistan-Borders/1.0 (educational documentary)"
@@ -54,7 +57,7 @@ def search_map(query,seen):
   data=request_json({"action":"query","list":"search","srsearch":phrase,"srnamespace":6,"srlimit":40,"srwhat":"text","format":"json","formatversion":2})
   titles=[x.get("title","") for x in data.get("query",{}).get("search",[]) if x.get("title") and x.get("title") not in seen]
   if not titles: continue
-  meta_data=request_json({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|mime|extmetadata","iiurlwidth":3200,"format":"json","formatversion":2})
+  meta_data=request_json({"action":"query","titles":"|".join(titles),"prop":"imageinfo","iiprop":"url|mime|extmetadata","iiurlwidth":1600,"format":"json","formatversion":2})
   for page in meta_data.get("query",{}).get("pages",[]):
    title=page.get("title","")
    if title in seen: continue
@@ -95,6 +98,45 @@ def download(url,path):
    path.unlink(missing_ok=True)
    if attempt==2: raise
    time.sleep(2**attempt*2)
+def create_osm_views(images_dir):
+ z=5; xs=range(20,24); ys=range(11,14); tile_size=256
+ mosaic=Image.new("RGB",(len(xs)*tile_size,len(ys)*tile_size),(238,238,238))
+ for x in xs:
+  for y in ys:
+   data=None
+   urls=[f"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+         f"https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png"]
+   for tile_url in urls:
+    try:
+     req=urllib.request.Request(tile_url,headers={"User-Agent":"GeoVerse educational documentary contact: geoverse@example.org","Accept":"image/png"})
+     with urllib.request.urlopen(req,timeout=45) as response:
+      if not response.headers.get("Content-Type","").lower().startswith("image/"): raise ValueError("Map tile endpoint did not return an image")
+      data=response.read()
+     break
+    except Exception as exc:
+     print("Tile source unavailable:",tile_url,exc,file=sys.stderr)
+   if not data: raise RuntimeError(f"Unable to retrieve open map tile {z}/{x}/{y}")
+   tile=Image.open(BytesIO(data)).convert("RGB")
+   mosaic.paste(tile,((x-xs.start)*tile_size,(y-ys.start)*tile_size))
+   time.sleep(1.0)
+ def px(lon): return (lon+180)/360*(2**z)*tile_size-xs.start*tile_size
+ def py(lat):
+  rad=math.radians(lat)
+  return (1-math.asinh(math.tan(rad))/math.pi)/2*(2**z)*tile_size-ys.start*tile_size
+ views=[]
+ for idx,(west,east,caption,title) in enumerate([
+  (45,85,"MODERN AFGHANISTAN • REGIONAL CONTEXT","OpenStreetMap regional view"),
+  (50,80,"AFGHANISTAN TODAY • NATIONAL FRONTIER","OpenStreetMap Afghanistan close view")
+ ],1):
+  crop=mosaic.crop((int(px(west)),int(py(42)),int(px(east)),int(py(25))))
+  draw=ImageDraw.Draw(crop)
+  draw.rectangle((0,crop.height-24,crop.width,crop.height),fill=(255,255,255))
+  draw.text((8,crop.height-19),"© OpenStreetMap contributors",fill=(45,45,45))
+  path=images_dir/f"modern_osm_{idx}.png"; crop.save(path,optimize=True)
+  shot={"year":"present","title":title,"query":"OpenStreetMap current Afghanistan borders","caption":caption,"image_path":path}
+  asset={"title":title,"url":"https://www.openstreetmap.org/#map=5/34.5/66.0","page":"https://www.openstreetmap.org/copyright","author":"OpenStreetMap contributors","license":"Open Database License (ODbL) 1.0","license_url":"https://www.openstreetmap.org/copyright"}
+  views.append((shot,asset))
+ return views
 def run(cmd): subprocess.run(cmd,check=True)
 def esc(path): return str(path.resolve()).replace("\\","\\\\").replace(":","\\:").replace("'","\\'")
 def main():
@@ -123,48 +165,23 @@ def main():
    seen.add(asset["title"]); chosen.append((shot,asset)); print("Selected:",asset["title"],asset["license"],flush=True)
   else: print("No licensed match; skipped:",shot["year"],file=sys.stderr)
   time.sleep(.2)
- # Reliable fallback: two Library of Congress historical maps with public-domain status.
- # Used only when Commons metadata returns no qualifying map; source URLs are preserved in credits.
- if len(chosen)<2:
-  fallback=[
-   ({"year":"1885","title":"Afghanistan in the nineteenth century","query":"Library of Congress Colton map of Afghanistan, 1885","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
-    {"title":"Colton map of Afghanistan (1885)","url":"https://www.loc.gov/resource/g7210.ct001160/?sp=1&st=image","page":"https://www.loc.gov/resource/g7210.ct001160/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"}),
-   ({"year":"1885","title":"The Afghan Boundary Commission","query":"Library of Congress Afghan Boundary Commission map, 1885","caption":"THE AFGHAN BOUNDARY COMMISSION • 1885"},
-    {"title":"Afghan Boundary Commission map (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15020/","author":"Library of Congress","license":"Public domain","license_url":"https://www.loc.gov/rr/print/res/rights.html"})
-  ]
-  chosen=fallback
-  print("Using verified Library of Congress public-domain fallback maps.",flush=True)
  downloaded=[]
  for i,(shot,asset) in enumerate(chosen,1):
   ext=Path(urllib.parse.urlparse(asset["url"]).path).suffix.lower()
   if ext not in (".jpg",".jpeg",".png",".webp",".tif",".tiff"): ext=".jpg"
   dest=images/f"map_{i:02d}{ext}"
-  try: download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
+  try:
+   download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
+   time.sleep(1.0)
   except Exception as e: print("Download failed:",asset["title"],e,file=sys.stderr)
- if len(downloaded)<2:
-  print("Commons map files were unavailable; retrying with the Library of Congress archive.",flush=True)
-  archive_fallback=[
-   ({"year":"1838","title":"Bokhara, Cabool and Beloochistan","query":"UT Austin historical map of Afghanistan 1838","caption":"AFGHANISTAN & CENTRAL ASIA • 1838"},
-    {"title":"Bokhara, Cabool, Beloochistan &c. (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
-   ({"year":"1856","title":"Afghanistan and Persia","query":"UT Austin historical map Afghanistan and Persia 1856","caption":"AFGHANISTAN & PERSIA • 1856"},
-    {"title":"Afghanistan and Persia (1856)","url":"https://maps.lib.utexas.edu/maps/historical/persia_afghanistan_1856.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Joseph Pierre Ferrier","license":"Public domain (historical map, 1856)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
-   ({"year":"1838","title":"Northern Afghanistan and Central Asia","query":"UT Austin Bokhara Cabool northern map 1838","caption":"NORTHERN FRONTIER REGION • 1838"},
-    {"title":"Bokhara, Cabool, Beloochistan &c. — northern map (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_n_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
-   ({"year":"1838","title":"Southern Afghanistan and Beloochistan","query":"UT Austin Bokhara Cabool southern map 1838","caption":"SOUTHERN FRONTIER REGION • 1838"},
-    {"title":"Bokhara, Cabool, Beloochistan &c. — southern map (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_s_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
-   ({"year":"2009","title":"Modern Afghanistan administrative divisions","query":"UT Austin Afghanistan administrative map 2009","caption":"MODERN AFGHANISTAN • 2009"},
-    {"title":"Afghanistan administrative divisions (2009)","url":"https://maps.lib.utexas.edu/maps/middle_east_and_asia/afghanistan_admin-2009.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"U.S. Central Intelligence Agency","license":"Public domain (U.S. government map)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
-   ({"year":"2009","title":"Modern Afghanistan physical geography","query":"UT Austin Afghanistan physiography map 2009","caption":"AFGHANISTAN • PHYSICAL GEOGRAPHY"},
-    {"title":"Afghanistan physiography (2009)","url":"https://maps.lib.utexas.edu/maps/middle_east_and_asia/afghanistan_physio-2009.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"U.S. Central Intelligence Agency","license":"Public domain (U.S. government map)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"})
-  ]
-  downloaded=[]
-  for i,(shot,asset) in enumerate(archive_fallback,1):
-   dest=images/f"loc_fallback_{i:02d}.jpg"
-   try:
-    download(asset["url"],dest); shot["image_path"]=dest; downloaded.append((shot,asset))
-    print("Selected Library of Congress fallback:",asset["title"],flush=True)
-   except Exception as e: print("LOC fallback download failed:",asset["title"],e,file=sys.stderr)
- if len(downloaded)<2: print("ERROR: Fewer than two licensed maps downloaded.",file=sys.stderr); return 3
+ try:
+  osm_views=create_osm_views(images)
+  # Reserve the final scene for a current, open-data border map.
+  if len(downloaded)>=a.max_shots: downloaded=downloaded[:a.max_shots-1]
+  downloaded.extend(osm_views[:max(1,a.max_shots-len(downloaded))])
+ except Exception as e:
+  print("OpenStreetMap fallback unavailable:",e,file=sys.stderr)
+ if len(downloaded)<2: print("ERROR: Fewer than two usable map images are available.",file=sys.stderr); return 3
  # Keep the requested documentary length even when the archives rate-limit searches.
  # Reuse the verified archival images with distinct camera moves and clearly marked detail shots.
  originals=list(downloaded)
