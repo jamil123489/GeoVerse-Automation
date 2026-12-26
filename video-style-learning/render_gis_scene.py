@@ -82,46 +82,23 @@ with writer.saving(fig, str(out), dpi=100):
         ax.add_patch(Circle((active.x,active.y), radius=220+480*pulse,
                             fill=False,edgecolor=amber,linewidth=1.2,
                             alpha=.75*(1-pulse),zorder=4))
-        ax.set_title("CONTROL NETWORK  /  KABUL AREA",loc="left",
-                     color=cream,fontsize=13,weight="bold",pad=14)
-        ax.set_xlabel("EASTING  (m)  |  EPSG:32642",color=muted,fontsize=8)
-        ax.set_ylabel("NORTHING  (m)",color=muted,fontsize=8)
+        # Text-free GIS view: avoid font glyph fallback boxes.
+        ax.set_xlabel("")
+        ax.set_ylabel("")
 
         # Right-side editorial information panel.
         panel=fig.add_axes([.785,.16,.18,.70]); panel.set_axis_off()
         panel.add_patch(FancyBboxPatch((0,0),1,1,boxstyle="round,pad=.02",
                          transform=panel.transAxes,fc="#1b3040",
                          ec="#526b7a",lw=1))
-        panel.text(.08,.91,"FIELD NOTES",transform=panel.transAxes,
-                   color=amber,fontsize=10,weight="bold")
-        panel.text(.08,.79,"GIS / SURVEY",transform=panel.transAxes,
-                   color=cream,fontsize=9,weight="bold")
-        panel.text(.08,.70,"Datum & projection",transform=panel.transAxes,
-                   color=muted,fontsize=8)
-        panel.text(.08,.63,"WGS 84  →  UTM 42N",transform=panel.transAxes,
-                   color=teal,fontsize=8,weight="bold")
-        panel.text(.08,.49,"CONTROL POINTS",transform=panel.transAxes,
-                   color=amber,fontsize=8,weight="bold")
-        panel.text(.08,.40,f"{n:02d} / 05 revealed",transform=panel.transAxes,
-                   color=cream,fontsize=10)
-        panel.text(.08,.27,"PROCESS",transform=panel.transAxes,
-                   color=amber,fontsize=8,weight="bold")
-        steps=["Input map","GCP selection","Georeference","Digitize"]
-        for j,label in enumerate(steps):
-            y=.20-j*.055
-            panel.text(.10,y,("● " if j<=min(3,int(t*4)) else "○ ")+label,
-                       transform=panel.transAxes,color=teal if j<=int(t*4) else muted,
-                       fontsize=7.5)
+        # Text-free information panel; retain only the visual GIS control-point animation.
         # Timeline progress bar.
         fig.patches.clear()
         fig.patches.append(plt.Rectangle((.055,.065),.89,.006,
                             transform=fig.transFigure,fc="#405766",ec="none"))
         fig.patches.append(plt.Rectangle((.055,.065),.89*t,.006,
                             transform=fig.transFigure,fc=amber,ec="none"))
-        fig.text(.055,.035,"SCHEMATIC TRAINING DATA — NOT OFFICIAL GEODETIC CONTROL",
-                 color=amber,fontsize=7.5)
-        fig.text(.945,.035,"GEOVERSE  /  GIS LAB",ha="right",
-                 color=muted,fontsize=7.5,weight="bold")
+        # No footer text in rendered frames.
         writer.grab_frame()
 plt.close(fig)
 print(f"GIS_MOTION_SCENE_READY={out}", flush=True)

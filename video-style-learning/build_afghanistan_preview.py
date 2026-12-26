@@ -156,8 +156,7 @@ def make_still_motion(image: Path, output: Path, seconds: int, label: str):
         "scale=2560:1440:force_original_aspect_ratio=increase,"
         "crop=2560:1440,"
         f"zoompan=z='min(zoom+0.0007,1.12)':d={seconds*25}:s=1920x1080:fps=25,"
-        f"drawtext=fontfile='/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf':text_shaping=1:text='{safe_label}':fontcolor=white:fontsize=38:"
-        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
+        # No title overlay: retain the original historical map imagery only.
         "fade=t=in:st=0:d=0.7,fade=t=out:st=" + str(max(0, seconds-0.7)) + ":d=0.7,"
         "format=yuv420p"
     )
@@ -166,22 +165,16 @@ def make_still_motion(image: Path, output: Path, seconds: int, label: str):
          "-metadata",f"title={label}",output])
 
 
-def animate_map_clip(source: Path, output: Path, title: str):
-    """Apply consistent cartographic titles and gentle fades to MapCast footage."""
-    safe_title = title.replace(":", " ").replace("'", "")
-    duration = float(subprocess.check_output([
-        "ffprobe","-v","error","-show_entries","format=duration",
-        "-of","default=noprint_wrappers=1:nokey=1",str(source)
-    ], text=True).strip())
+def animate_map_clip(source: Path, output: Path, title: str, target_seconds: int = 42):
+    """Loop a map shot without text overlays to avoid font-glyph rendering issues."""
+    duration = float(target_seconds)
     fade_out = max(0.1, duration - 0.7)
     vf = (
         "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"
-        f"drawtext=fontfile='/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf':text_shaping=1:text='{safe_title}':fontcolor=white:fontsize=38:"
-        "box=1:boxcolor=black@0.68:boxborderw=18:x=70:y=70,"
         "fade=t=in:st=0:d=0.7,"
         f"fade=t=out:st={fade_out:.2f}:d=0.7,format=yuv420p"
     )
-    run(["ffmpeg","-y","-i",source,"-vf",vf,"-an","-r","25",
+    run(["ffmpeg","-y","-stream_loop","-1","-i",source,"-vf",vf,"-t",duration,"-an","-r","25",
          "-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p",output])
 
 
@@ -220,18 +213,21 @@ def main():
     loc_map("2021668602", MAPS / "afghanistan-frontier-1885.jpg")
     loc_map("2021668597", MAPS / "afghanistan-neighbours-1890.jpg")
 
-    run(["python", str(ROOT / "video-style-learning" / "render_gis_scene.py"), str(CLIPS / "gis-control-points.mp4")])\n\n    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
+    run(["python", str(ROOT / "video-style-learning" / "render_gis_scene.py"), str(CLIPS / "gis-control-points.mp4")])
+
+    mapcast("Afghanistan", "globe", "satellite", CLIPS / "globe-to-afghanistan.mp4")
     mapcast("Afghanistan", "zoom-in", "paper", CLIPS / "paper-map-zoom.mp4")
 
-    make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 14, "Afghanistan frontier 1885 - Library of Congress")
-    make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 14, "Afghanistan and neighbouring countries - Library of Congress")
+    make_still_motion(MAPS / "afghanistan-frontier-1885.jpg", CLIPS / "map-1885.mp4", 42, "AFGHANISTAN FRONTIER | 1885 | LIBRARY OF CONGRESS")
+    make_still_motion(MAPS / "afghanistan-neighbours-1890.jpg", CLIPS / "map-1890.mp4", 42, "AFGHANISTAN AND ITS NEIGHBOURS | 1890")
 
     # Every shot is a moving map; no stock footage or decorative stills.
     map_scenes = [
-        (CLIPS/"globe-to-afghanistan.mp4", CLIPS/"scene-globe.mp4", "افغانستان در قلب آسیا"),
-        (CLIPS/"map-1885.mp4", CLIPS/"scene-1885.mp4", "مرزهای تاریخی افغانستان | ۱۸۸۵"),
-        (CLIPS/"paper-map-zoom.mp4", CLIPS/"scene-paper.mp4", "تحول جغرافیای منطقه"),
-        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "افغانستان و همسایگان | ۱۸۹۰"),\n        (CLIPS/"gis-control-points.mp4", CLIPS/"scene-gis.mp4", "GIS و نقشه‌برداری | نقاط کنترل و سیستم مختصات"),
+        (CLIPS/"globe-to-afghanistan.mp4", CLIPS/"scene-globe.mp4", "AFGHANISTAN | THE HEART OF ASIA"),
+        (CLIPS/"map-1885.mp4", CLIPS/"scene-1885.mp4", "HISTORICAL FRONTIERS | 1885"),
+        (CLIPS/"paper-map-zoom.mp4", CLIPS/"scene-paper.mp4", "A CHANGING REGIONAL MAP"),
+        (CLIPS/"map-1890.mp4", CLIPS/"scene-1890.mp4", "AFGHANISTAN AND ITS NEIGHBOURS | 1890"),
+        (CLIPS/"gis-control-points.mp4", CLIPS/"scene-gis.mp4", "GIS & SURVEYING | CONTROL POINTS"),
     ]
     for source, target, title in map_scenes:
         animate_map_clip(source, target, title)
@@ -248,12 +244,13 @@ def main():
     run(["piper","--model",voice,"--config",voice_json,"--output_file",audio], input=text_file.read_text(encoding="utf-8"), text=True, encoding="utf-8")
 
     final = OUT / "GeoVerse-Afghanistan-Borders-Preview.mp4"
-    # Video is allowed to end after the narration or visual sequence, whichever is longer.
+    # No subtitle or title overlays in this build: all text glyph rendering is disabled.
+    # Keep moving visuals alive for the complete Dari narration.
     run(["ffmpeg","-y","-i",silent,"-i",audio,"-filter_complex",
-         "[0:v]fps=25,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
+         "[0:v]fps=25,tpad=stop_mode=clone:stop_duration=90,format=yuv420p[v];[1:a]loudnorm=I=-16:TP=-1.5:LRA=11[a]",
          "-map","[v]","-map","[a]","-shortest","-c:v","libx264","-preset","medium",
          "-crf","20","-c:a","aac","-b:a","192k","-movflags","+faststart",
-         "-metadata","title=GeoVerse | تاریخ شکل‌گیری مرزهای افغانستان | پیش‌نمایش",
+         "-metadata","title=GeoVerse | Afghanistan Borders | Preview",
          final])
     print(f"PREVIEW_READY={final}")
     print("Review all map dates, narration pronunciation and media attributions before publication.")
