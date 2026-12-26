@@ -9,9 +9,9 @@ on:
       seconds_per_shot:
         description: Seconds for each animated map scene
         required: true
-        default: "7"
+        default: "12"
       max_shots:
-        description: Maximum map scenes (2-7)
+        description: Maximum map scenes (2-7); default video length is about 84 seconds
         required: true
         default: "7"
 permissions:
@@ -26,11 +26,48 @@ jobs:
       - name: Install FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get install -y ffmpeg fonts-dejavu-core espeak-ng
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Create Dari narration and English subtitles
+        shell: bash
+        run: |
+          mkdir -p output
+          cat > output/narration-fa.txt <<'EOF'
+          در سال هزار و هفتصد و چهل و هفت میلادی، احمدشاه درانی دولت نوین افغانستان را بنیان گذاشت. قلمرو آن دوره با مرزهای امروزی یکسان نبود و در گذر زمان دگرگون شد. در سدهٔ نوزدهم، رقابت قدرت‌های منطقه‌ای و جهانی، افغانستان را به محور بازی بزرگ تبدیل کرد. در دههٔ هزار و هشتصد و هشتاد، کمیسیون‌های مرزی برای بررسی و تعیین بخش‌هایی از مرز شمالی فعالیت کردند. در سال هزار و هشتصد و نود و سه، توافق دیورند مرز میان افغانستان و هند بریتانوی را مشخص ساخت. در سال‌های بعد، بخش‌هایی از مرزهای غربی و شمالی نیز در روندهای جداگانه تعیین و تثبیت شد. این نقشه‌های تاریخی، تغییرات جغرافیایی و سیاسی آن دوره را نشان می‌دهند؛ اما هر نقشه بازتاب زمان و منبع مشخص خود است. افغانستان امروزی با شش کشور همسایه است و مرزهای آن نتیجهٔ روندی طولانی از توافق‌ها، بررسی‌ها و تحولات تاریخی است.
+          EOF
+          espeak-ng -v fa -s 128 -p 38 -a 170 -f output/narration-fa.txt -w output/afghanistan-borders-dari.wav
+          cat > output/afghanistan-borders-en.srt <<'EOF'
+          1
+          00:00:00,000 --> 00:00:12,000
+          In 1747, Ahmad Shah Durrani founded the Durrani state.
+
+          2
+          00:00:12,000 --> 00:00:24,000
+          The territory of that era did not match today's borders.
+
+          3
+          00:00:24,000 --> 00:00:36,000
+          In the 19th century, Afghanistan became central to the Great Game.
+
+          4
+          00:00:36,000 --> 00:00:48,000
+          Boundary commissions examined parts of the northern frontier in the 1880s.
+
+          5
+          00:00:48,000 --> 00:01:00,000
+          The 1893 Durand Agreement defined the boundary with British India.
+
+          6
+          00:01:00,000 --> 00:01:12,000
+          Western and northern border sections were later settled through separate processes.
+
+          7
+          00:01:12,000 --> 00:01:24,000
+          Today's borders reflect a long and complex historical process.
+          EOF
       - name: Render animated map documentary
         shell: bash
         env:
@@ -39,8 +76,7 @@ jobs:
         run: |
           mkdir -p output
           args=(--seconds-per-shot "$SHOT_SECONDS" --max-shots "$SHOT_COUNT" --output output/afghanistan-borders-documentary.mp4)
-          if [ -f assets/afghanistan-borders-dari.mp3 ]; then args+=(--voice assets/afghanistan-borders-dari.mp3); fi
-          if [ -f assets/afghanistan-borders-en.srt ]; then args+=(--subtitles assets/afghanistan-borders-en.srt); fi
+          args+=(--voice output/afghanistan-borders-dari.wav --subtitles output/afghanistan-borders-en.srt)
           python scripts/afghanistan_borders_motion.py "${args[@]}"
       - name: Upload video and map sources
         if: always()
@@ -51,6 +87,9 @@ jobs:
             output/afghanistan-borders-documentary.mp4
             output/afghanistan-borders-documentary_production/credits.csv
             output/afghanistan-borders-documentary_production/images/
+            output/afghanistan-borders-dari.wav
+            output/afghanistan-borders-en.srt
+            output/narration-fa.txt
           if-no-files-found: warn
           retention-days: 7
 
