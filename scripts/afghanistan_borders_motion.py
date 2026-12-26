@@ -18,17 +18,18 @@ SHOTS = [
 ]
 def request_json(params):
  url=API+"?"+urllib.parse.urlencode(params)
- for attempt in range(5):
+ for attempt in range(3):
   req=urllib.request.Request(url,headers={"User-Agent":UA,"Accept":"application/json"})
   try:
    with urllib.request.urlopen(req,timeout=45) as response:
     return json.loads(response.read().decode("utf-8"))
   except urllib.error.HTTPError as exc:
-   if exc.code not in (429,500,502,503,504) or attempt==4: raise
-   retry=exc.headers.get("Retry-After")
-   delay=max(float(retry),2**attempt*2) if retry and retry.isdigit() else 2**attempt*2
-   print(f"Wikimedia HTTP {exc.code}; retrying in {delay:.0f}s ({attempt+1}/4)",file=sys.stderr,flush=True)
-   time.sleep(min(delay,30))
+   # Commons rate-limits are best handled by switching immediately to the
+   # curated Library of Congress archive instead of repeating blocked requests.
+   if exc.code == 429 or exc.code not in (500,502,503,504) or attempt==2: raise
+   delay=2**attempt*2
+   print(f"Wikimedia HTTP {exc.code}; retrying in {delay}s ({attempt+1}/2)",file=sys.stderr,flush=True)
+   time.sleep(delay)
   except (urllib.error.URLError,TimeoutError) as exc:
    if attempt==4: raise
    delay=2**attempt*2
@@ -101,6 +102,11 @@ def main():
  for shot in SHOTS[:a.max_shots]:
   print("Searching:",shot["query"],flush=True)
   try: asset=search_map(shot["query"],seen)
+  except urllib.error.HTTPError as e:
+   print("Search error:",e,file=sys.stderr); asset=None
+   if e.code==429:
+    print("Wikimedia rate limit reached; switching to curated Library of Congress maps.",flush=True)
+    break
   except Exception as e: print("Search error:",e,file=sys.stderr); asset=None
   if asset:
    seen.add(asset["title"]); chosen.append((shot,asset)); print("Selected:",asset["title"],asset["license"],flush=True)
