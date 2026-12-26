@@ -165,8 +165,6 @@ def main():
    {"title":"Map of Afghanistan ca. 1875 (published 1879)","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/c/c1/Map_of_Afghanistan_ca_1875.png/1280px-Map_of_Afghanistan_ca_1875.png","page":"https://commons.wikimedia.org/wiki/File:Map_of_Afghanistan_ca_1875.png","author":"Josef Chavanne","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
   ({"year":"1879","title":"Afghanistan map — Jackson and Wyndham","query":"Afghanistan map Jackson Wyndham 1879","caption":"AFGHANISTAN • 1879"},
    {"title":"Afghanistan: a map (Jackson and Wyndham), 1879","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/0/09/Afghanistan_-_a_map_LOC_2004629229.jpg/1280px-Afghanistan_-_a_map_LOC_2004629229.jpg","page":"https://commons.wikimedia.org/wiki/File:Afghanistan_-_a_map_LOC_2004629229.jpg","author":"P. Jackson; W. Wyndham","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"}),
-  ({"year":"1900","title":"Afghanistan and neighbouring countries","query":"Afghanistan neighbouring countries map 1900","caption":"AFGHANISTAN & NEIGHBOURS • 1900"},
-   {"title":"Afghanistan und seine Nachbarländer (1900)","url":"https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Afghanistan_und_seine_Nachbarl%C3%A4nder.jpg/590px-Afghanistan_und_seine_Nachbarl%C3%A4nder.jpg","page":"https://commons.wikimedia.org/wiki/File:Afghanistan_und_seine_Nachbarländer.jpg","author":"Carl Flemming (Firm)","license":"Public Domain Mark 1.0","license_url":"https://creativecommons.org/publicdomain/mark/1.0/"})
  ]
  chosen=curated[:max(1,a.max_shots-1)]
  for shot,asset in chosen: print("Curated historical map:",asset["title"],asset["license"],flush=True)
@@ -186,6 +184,8 @@ def main():
   downloaded.extend(osm_views[:max(1,a.max_shots-len(downloaded))])
  except Exception as e:
   print("OpenStreetMap fallback unavailable:",e,file=sys.stderr)
+ # Download order prioritizes the rate-limited 1893 file; playback order is chronological.
+ downloaded.sort(key=lambda item: (item[0]["year"]=="present", int(item[0]["year"]) if item[0]["year"]!="present" else 9999))
  if len(downloaded)<2: print("ERROR: Fewer than two usable map images are available.",file=sys.stderr); return 3
  # Keep the requested documentary length even when the archives rate-limit searches.
  # Reuse the verified archival images with distinct camera moves and clearly marked detail shots.
