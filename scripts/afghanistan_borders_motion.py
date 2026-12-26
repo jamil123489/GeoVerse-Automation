@@ -78,7 +78,7 @@ def search_map(query,seen):
 def download(url,path):
  headers={"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
           "Accept":"image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-          "Referer":"https://www.loc.gov/" if "loc.gov" in url else "https://commons.wikimedia.org/"}
+          "Referer":"https://maps.lib.utexas.edu/maps/afghanistan.html" if "maps.lib.utexas.edu" in url else ("https://www.loc.gov/" if "loc.gov" in url else "https://commons.wikimedia.org/")}
  req=urllib.request.Request(url,headers=headers)
  for attempt in range(3):
   try:
@@ -144,12 +144,18 @@ def main():
  if len(downloaded)<2:
   print("Commons map files were unavailable; retrying with the Library of Congress archive.",flush=True)
   archive_fallback=[
-   ({"year":"1885","title":"Central Asia: Afghanistan and its neighbouring territories","query":"Library of Congress Colton Afghanistan map 1885","caption":"AFGHANISTAN IN THE 19TH CENTURY"},
-    {"title":"Central Asia: Afghanistan and its relation to British and Russian territories (1885)","url":"https://www.loc.gov/resource/g7210.ct001160/?sp=1&st=image","page":"https://www.loc.gov/resource/g7210.ct001160/","author":"G.W. & C.B. Colton & Co.","license":"Public domain / LOC free-to-use collection","license_url":"https://www.loc.gov/resource/g7210.ct001160/"}),
-   ({"year":"1885","title":"Afghan Boundary Commission routes","query":"Library of Congress Afghan Boundary Commission map 1885","caption":"THE AFGHAN BOUNDARY COMMISSION • 1885"},
-    {"title":"Preliminary Map of the Afghan Boundary Commission routes (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15020/","author":"Thomas H. Holdich; Edward Weller","license":"Public domain / no known restrictions","license_url":"https://www.loc.gov/resource/gdcwdl.wdl_15020/"}),
-   ({"year":"1885","title":"Military map of Afghanistan","query":"Library of Congress military map Afghanistan 1885","caption":"AFGHANISTAN • 1885"},
-    {"title":"Military Map of Afghanistan (1885)","url":"https://www.loc.gov/resource/gdcwdl.wdl_15026/?sp=1&st=image","page":"https://www.loc.gov/resource/gdcwdl.wdl_15026/","author":"W. J. Wilson","license":"Public domain / no known restrictions","license_url":"https://www.loc.gov/resource/gdcwdl.wdl_15026/"})
+   ({"year":"1838","title":"Bokhara, Cabool and Beloochistan","query":"UT Austin historical map of Afghanistan 1838","caption":"AFGHANISTAN & CENTRAL ASIA • 1838"},
+    {"title":"Bokhara, Cabool, Beloochistan &c. (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
+   ({"year":"1856","title":"Afghanistan and Persia","query":"UT Austin historical map Afghanistan and Persia 1856","caption":"AFGHANISTAN & PERSIA • 1856"},
+    {"title":"Afghanistan and Persia (1856)","url":"https://maps.lib.utexas.edu/maps/historical/persia_afghanistan_1856.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Joseph Pierre Ferrier","license":"Public domain (historical map, 1856)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
+   ({"year":"1838","title":"Northern Afghanistan and Central Asia","query":"UT Austin Bokhara Cabool northern map 1838","caption":"NORTHERN FRONTIER REGION • 1838"},
+    {"title":"Bokhara, Cabool, Beloochistan &c. — northern map (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_n_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
+   ({"year":"1838","title":"Southern Afghanistan and Beloochistan","query":"UT Austin Bokhara Cabool southern map 1838","caption":"SOUTHERN FRONTIER REGION • 1838"},
+    {"title":"Bokhara, Cabool, Beloochistan &c. — southern map (1838)","url":"https://maps.lib.utexas.edu/maps/historical/bokhara_s_1838.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"Society for the Diffusion of Useful Knowledge","license":"Public domain (historical map, 1838)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
+   ({"year":"2009","title":"Modern Afghanistan administrative divisions","query":"UT Austin Afghanistan administrative map 2009","caption":"MODERN AFGHANISTAN • 2009"},
+    {"title":"Afghanistan administrative divisions (2009)","url":"https://maps.lib.utexas.edu/maps/middle_east_and_asia/afghanistan_admin-2009.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"U.S. Central Intelligence Agency","license":"Public domain (U.S. government map)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"}),
+   ({"year":"2009","title":"Modern Afghanistan physical geography","query":"UT Austin Afghanistan physiography map 2009","caption":"AFGHANISTAN • PHYSICAL GEOGRAPHY"},
+    {"title":"Afghanistan physiography (2009)","url":"https://maps.lib.utexas.edu/maps/middle_east_and_asia/afghanistan_physio-2009.jpg","page":"https://maps.lib.utexas.edu/maps/afghanistan.html","author":"U.S. Central Intelligence Agency","license":"Public domain (U.S. government map)","license_url":"https://maps.lib.utexas.edu/maps/afghanistan.html"})
   ]
   downloaded=[]
   for i,(shot,asset) in enumerate(archive_fallback,1):
