@@ -71,7 +71,7 @@ jobs:
       - name: Render animated map documentary
         shell: bash
         env:
-          SHOT_SECONDS: ${{ github.event.inputs.seconds_per_shot || '7' }}
+          SHOT_SECONDS: ${{ github.event.inputs.seconds_per_shot || '12' }}
           SHOT_COUNT: ${{ github.event.inputs.max_shots || '7' }}
         run: |
           mkdir -p output
