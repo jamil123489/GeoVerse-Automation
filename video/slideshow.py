@@ -78,8 +78,8 @@ def render(manifest_path: Path, output: Path, burn_subtitles: bool = True) -> No
 
     command = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "warning"]
     for slide in slides:
-        command += ["-loop", "1", "-framerate", str(FPS), "-t",
-                    f'{slide["duration"]:.3f}', "-i", str(slide["_image"])]
+        # Feed one still frame; zoompan expands it to the requested frame count.
+        command += ["-i", str(slide["_image"])]
 
     voice_index = None
     if data.get("_voiceover"):
@@ -95,7 +95,7 @@ def render(manifest_path: Path, output: Path, burn_subtitles: bool = True) -> No
             f"zoompan=z='min(zoom+0.00045,1.08)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
             f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},"
-            f"setsar=1,format=yuv420p,setpts=PTS-STARTPTS[v{index}]"
+            f"setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{index}]"
         )
 
     if len(slides) == 1:
