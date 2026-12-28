@@ -1,0 +1,75 @@
+name: GeoVerse GIS Boundary Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      input_file:
+        description: "Repository path to a sourced boundary file"
+        required: true
+        default: "data/geography/afghanistan_boundary.gpkg"
+        type: string
+      layer:
+        description: "Optional GeoPackage layer name"
+        required: false
+        type: string
+      source_title:
+        description: "Exact dataset title"
+        required: true
+        type: string
+      source_url:
+        description: "Dataset source URL"
+        required: true
+        type: string
+      source_date:
+        description: "Dataset vintage/date"
+        required: true
+        type: string
+      licence:
+        description: "Exact dataset licence/terms"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install GIS validation dependencies
+        run: python -m pip install --upgrade geopandas shapely pyproj
+      - name: Validate and export boundary
+        env:
+          INPUT_FILE: \${{ inputs.input_file }}
+          LAYER: \${{ inputs.layer }}
+          SOURCE_TITLE: \${{ inputs.source_title }}
+          SOURCE_URL: \${{ inputs.source_url }}
+          SOURCE_DATE: \${{ inputs.source_date }}
+          LICENCE: \${{ inputs.licence }}
+        run: |
+          args=(
+            --input "$INPUT_FILE"
+            --source-title "$SOURCE_TITLE"
+            --source-url "$SOURCE_URL"
+            --source-date "$SOURCE_DATE"
+            --licence "$LICENCE"
+            --output output/geoverse-gis
+          )
+          if [ -n "$LAYER" ]; then args+=(--layer "$LAYER"); fi
+          python gis/geoverse_hybrid/validate_boundary.py "\${args[@]}"
+      - name: Upload validated GIS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoverse-validated-gis-boundary
+          path: output/geoverse-gis/
+          if-no-files-found: error
+          retention-days: 30
