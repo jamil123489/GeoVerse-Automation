@@ -9,7 +9,7 @@ on:
         default: "video/examples/afghanistan-part-04.json"
         type: string
       output_name:
-        description: "Output MP4 filename"
+        description: "Output MP4 filename (letters, numbers, dot, dash, underscore)"
         required: true
         default: "geoverse-historical-slideshow.mp4"
         type: string
@@ -21,6 +21,9 @@ jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      MANIFEST_PATH: ${{ inputs.manifest }}
+      OUTPUT_NAME: ${{ inputs.output_name }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -34,11 +37,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
+      - name: Validate workflow inputs
+        run: |
+          [[ "$OUTPUT_NAME" =~ ^[A-Za-z0-9._-]+\.mp4$ ]] || {
+            echo "Output name must be a simple .mp4 filename."
+            exit 1
+          }
+          [[ -f "$MANIFEST_PATH" ]] || {
+            echo "Manifest not found: $MANIFEST_PATH"
+            exit 1
+          }
+
       - name: Render slideshow
         run: |
           python video/slideshow.py \
-            --manifest "${{ inputs.manifest }}" \
-            --output "output/${{ inputs.output_name }}"
+            --manifest "$MANIFEST_PATH" \
+            --output "output/$OUTPUT_NAME"
 
       - name: Upload MP4 artifact
         uses: actions/upload-artifact@v4
