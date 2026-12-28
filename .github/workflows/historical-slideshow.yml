@@ -1,0 +1,63 @@
+name: GeoVerse Historical Slideshow
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "Path to the episode JSON manifest"
+        required: true
+        default: "video/examples/afghanistan-part-04.json"
+        type: string
+      output_name:
+        description: "Output MP4 filename (letters, numbers, dot, dash, underscore)"
+        required: true
+        default: "geoverse-historical-slideshow.mp4"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MANIFEST_PATH: ${{ inputs.manifest }}
+      OUTPUT_NAME: ${{ inputs.output_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Python and FFmpeg
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Validate workflow inputs
+        run: |
+          [[ "$OUTPUT_NAME" =~ ^[A-Za-z0-9._-]+\.mp4$ ]] || {
+            echo "Output name must be a simple .mp4 filename."
+            exit 1
+          }
+          [[ -f "$MANIFEST_PATH" ]] || {
+            echo "Manifest not found: $MANIFEST_PATH"
+            exit 1
+          }
+
+      - name: Render slideshow
+        run: |
+          python video/slideshow.py \
+            --manifest "$MANIFEST_PATH" \
+            --output "output/$OUTPUT_NAME"
+
+      - name: Upload MP4 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoverse-historical-slideshow
+          path: output/${{ inputs.output_name }}
+          if-no-files-found: error
+          retention-days: 14

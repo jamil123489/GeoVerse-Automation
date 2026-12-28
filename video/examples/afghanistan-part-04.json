@@ -1,0 +1,14 @@
+{
+  "title": "Afghanistan Borders Documentary — Part 4",
+  "description": "The First Anglo-Afghan War and the return of Dost Mohammad Khan (1839–1842)",
+  "voiceover": "media/part-04-dari-voiceover.mp3",
+  "subtitles": "media/part-04-english.srt",
+  "slides": [
+    { "image": "media/01-afghanistan-relief.jpg", "duration": 5.0 },
+    { "image": "media/02-british-india-map.jpg", "duration": 5.0 },
+    { "image": "media/03-kabul-1839-archival.jpg", "duration": 5.5 },
+    { "image": "media/04-resistance-1842-archival.jpg", "duration": 5.5 },
+    { "image": "media/05-dost-mohammad-return.jpg", "duration": 5.0 },
+    { "image": "media/06-afghanistan-1863-relief.jpg", "duration": 5.0 }
+  ]
+}
