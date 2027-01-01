@@ -8,6 +8,12 @@ This integration is additive. It does not replace the existing AI Video Factory/
 - **FFmpeg / ffprobe**: local media processing, audio/video muxing, subtitle burn-in and technical validation. HyperFrames itself also requires FFmpeg for local rendering.
 - **OpenAI Whisper** (MIT): local speech recognition. The GeoVerse helper creates a Dari transcript and, by default, a separate English translation SRT from the final Dari narration.
 
+## Five-second smoke test
+
+A starter motion composition is included at `examples/hyperframes-smoke/index.html`. It is a non-geospatial visual fixture for validating the renderer, frame size, timing, animation and MP4 export; it is not a geographically accurate map and must not be used as historical map data.
+
+GitHub Actions runs `.github/workflows/hyperframes-smoke.yml` on relevant pull-request changes or manual dispatch. The workflow pins HyperFrames CLI `0.10.85`, installs FFmpeg and browser libraries, renders the five-second 1920×1080 sample, validates its duration and video stream with ffprobe, and stores the MP4 as a seven-day workflow artifact. It compiles the Whisper helper scripts but deliberately does not download large Whisper model weights in CI.
+
 ## Install on Windows (PowerShell)
 
 Install Node.js 22.19+ (the current HyperFrames CLI requirement), Python 3.10+, and FFmpeg. Make sure `ffmpeg` and `ffprobe` are on PATH.
@@ -43,7 +49,7 @@ Whisper's `fa` language option represents Persian and may not perfectly distingu
 Create a separate composition workspace rather than copying HyperFrames source into this repository:
 
 ```powershell
-npx hyperframes init .\out\geoverse-hyperframes
+npx hyperframes init .\out\geoverse-hyperframes --skip-skills --non-interactive --resolution landscape
 cd .\out\geoverse-hyperframes
 npx hyperframes preview
 npx hyperframes render --output ..\geoverse-preview.mp4
@@ -86,4 +92,4 @@ ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_
 
 ## Current migration strategy
 
-The project remains backward-compatible: the existing AI Video Factory pipeline remains the stable default. HyperFrames is added as an optional renderer; FFmpeg remains the shared local media layer; Whisper becomes an optional local transcription/translation stage. After a successful 5-second map-animation test and a 60–90-second documentary acceptance test, the HyperFrames path can be promoted to the default renderer in a separate reviewed change.
+The project remains backward-compatible: the existing AI Video Factory pipeline remains the stable default. HyperFrames is added as an optional renderer; FFmpeg remains the shared local media layer; Whisper becomes an optional local transcription/translation stage. After a successful 5-second geographic map-animation test and a 60–90-second documentary acceptance test, the HyperFrames path can be promoted to the default renderer in a separate reviewed change.
