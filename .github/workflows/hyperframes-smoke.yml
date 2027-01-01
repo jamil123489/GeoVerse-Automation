@@ -37,16 +37,15 @@ jobs:
         with:
           node-version: "24"
 
-      - name: Install FFmpeg
+      - name: Install FFmpeg and headless browser libraries
         run: |
           sudo apt-get update
-          sudo apt-get install --yes ffmpeg
+          sudo apt-get install --yes ffmpeg libnss3 libgbm1 libasound2t64 libatk1.0-0 libatk-bridge2.0-0 libx11-xcb1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon0 libxshmfence1 libgtk-3-0 libpango-1.0-0 libcairo2
           ffmpeg -version
           ffprobe -version
 
       - name: Verify Whisper helper syntax without downloading model weights
-        run: |
-          python3 -m py_compile scripts/whisper_transcribe.py scripts/check_media_toolchain.py
+        run: python3 -m py_compile scripts/whisper_transcribe.py scripts/check_media_toolchain.py
 
       - name: Install pinned HyperFrames CLI
         run: npm install --global hyperframes@0.10.85
@@ -59,7 +58,9 @@ jobs:
 
       - name: Render five-second GeoVerse composition
         working-directory: examples/hyperframes-smoke
-        run: hyperframes render --quality draft --output ../../out/geoverse-hyperframes-smoke.mp4
+        run: |
+          mkdir -p ../../out
+          hyperframes render --quality draft --output ../../out/geoverse-hyperframes-smoke.mp4
 
       - name: Validate MP4 duration, dimensions and codecs
         run: |
