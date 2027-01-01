@@ -1,0 +1,89 @@
+name: GeoVerse HyperFrames smoke test
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "examples/hyperframes-smoke/**"
+      - "scripts/check_media_toolchain.py"
+      - "scripts/whisper_transcribe.py"
+      - "requirements-whisper.txt"
+      - ".github/workflows/hyperframes-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hyperframes-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-five-second-test:
+    name: Render GeoVerse 5-second composition
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      HYPERFRAMES_SKIP_SKILLS: "1"
+      HYPERFRAMES_NO_UPDATE_CHECK: "1"
+      HYPERFRAMES_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+
+      - name: Install FFmpeg and headless browser libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg libnss3 libgbm1 libasound2t64 libatk1.0-0 libatk-bridge2.0-0 libx11-xcb1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon0 libxshmfence1 libgtk-3-0 libpango-1.0-0 libcairo2
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Verify Whisper helper syntax without downloading model weights
+        run: python3 -m py_compile scripts/whisper_transcribe.py scripts/check_media_toolchain.py
+
+      - name: Install pinned HyperFrames CLI
+        run: npm install --global hyperframes@0.10.85
+
+      - name: Check HyperFrames project
+        working-directory: examples/hyperframes-smoke
+        run: |
+          hyperframes --version
+          hyperframes lint
+
+      - name: Render five-second GeoVerse composition
+        working-directory: examples/hyperframes-smoke
+        run: |
+          mkdir -p ../../out
+          hyperframes render --quality draft --output ../../out/geoverse-hyperframes-smoke.mp4
+
+      - name: Validate MP4 duration, dimensions and codecs
+        run: |
+          test -s out/geoverse-hyperframes-smoke.mp4
+          ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_frame_rate -of json out/geoverse-hyperframes-smoke.mp4 | tee out/geoverse-hyperframes-smoke.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("out/geoverse-hyperframes-smoke.json").read_text())
+          video = next(s for s in data["streams"] if s.get("codec_type") == "video")
+          duration = float(data["format"]["duration"])
+          assert abs(duration - 5.0) <= 0.35, f"Expected 5s video, got {duration:.3f}s"
+          assert (video.get("width"), video.get("height")) == (1920, 1080), video
+          print(f"PASS: {duration:.3f}s, {video['width']}x{video['height']}, {video['codec_name']}")
+          PY
+
+      - name: Upload smoke-test render
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: geoverse-hyperframes-smoke
+          path: |
+            out/geoverse-hyperframes-smoke.mp4
+            out/geoverse-hyperframes-smoke.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,57 @@
+<!-- GeoVerse CI fixture: intentionally abstract motion graphic, not a geographic boundary dataset. -->
+<!doctype html>
+<html lang="en" data-composition-id="main" data-start="0" data-duration="5" data-width="1920" data-height="1080" data-fps="30">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, height=1080" />
+  <title>GeoVerse — HyperFrames 5-second smoke test</title>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+  <style>
+    :root { color-scheme: dark; --bg:#071525; --cyan:#67d8f2; --white:#f4f8fc; --muted:#a8bed0; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    html,body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); }
+    body { position:relative; }
+    #root { position:relative; width:1920px; height:1080px; overflow:hidden; background:radial-gradient(ellipse at 68% 50%,#123b53 0%,#091e32 48%,#071525 100%); font-family:Arial,sans-serif; }
+    .grid { position:absolute; inset:0; opacity:.17; background-image:linear-gradient(#8ac7df22 1px,transparent 1px),linear-gradient(90deg,#8ac7df22 1px,transparent 1px); background-size:80px 80px; }
+    .eyebrow { color:var(--cyan); font-size:26px; letter-spacing:9px; font-weight:700; }
+    #copy { position:absolute; left:150px; top:330px; width:720px; }
+    h1 { margin-top:34px; color:var(--white); font-size:94px; line-height:1.04; letter-spacing:-4px; }
+    p { margin-top:32px; color:var(--muted); font-size:30px; letter-spacing:2px; }
+    #map { position:absolute; left:970px; top:130px; width:760px; height:760px; }
+    .ring { position:absolute; border:2px solid #67d8f255; border-radius:50%; inset:60px; }
+    .ring.r2 { inset:140px; border-style:dashed; }
+    .land { position:absolute; left:195px; top:165px; width:380px; height:420px; background:linear-gradient(135deg,#3b91a8,#14516d); clip-path:polygon(35% 0,58% 7%,73% 20%,67% 34%,86% 44%,75% 59%,82% 76%,59% 100%,42% 84%,27% 88%,18% 68%,4% 53%,17% 35%,10% 18%); filter:drop-shadow(0 0 30px #43bddb55); }
+    #route { position:absolute; left:240px; top:390px; width:290px; height:3px; background:var(--cyan); transform-origin:left center; box-shadow:0 0 16px var(--cyan); }
+    #pulse { position:absolute; left:230px; top:380px; width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 0 0 12px #67d8f233,0 0 30px #67d8f2; }
+    .caption { position:absolute; left:150px; bottom:105px; color:#7595aa; font-size:19px; letter-spacing:5px; }
+  </style>
+</head>
+<body>
+  <main id="root">
+    <div class="grid"></div>
+    <section id="copy">
+      <div class="eyebrow">GEOGRAPHY • STORIES • MAPS</div>
+      <h1 id="headline">A world<br>in motion.</h1>
+      <p id="subline">GeoVerse · 5-second render test</p>
+    </section>
+    <div id="map" aria-hidden="true">
+      <div class="ring"></div><div class="ring r2"></div><div class="land"></div>
+      <div id="route"></div><div id="pulse"></div>
+    </div>
+    <div class="caption">HYPERFRAMES × FFMPEG · LOCAL RENDER PIPELINE</div>
+  </main>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#headline", { y: 55, opacity: 0 }, { y: 0, opacity: 1, duration: 0.9, ease: "power3.out" }, 0.15);
+    tl.fromTo("#subline", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power2.out" }, 0.65);
+    tl.fromTo(".land", { scale: 0.82, opacity: 0, rotation: -8 }, { scale: 1, opacity: 1, rotation: 0, duration: 1.5, ease: "power2.out" }, 0);
+    tl.fromTo("#route", { scaleX: 0 }, { scaleX: 1, duration: 1.8, ease: "power2.inOut" }, 1.1);
+    tl.fromTo("#pulse", { x: 0, y: 0 }, { x: 285, y: -110, duration: 2.2, ease: "power1.inOut" }, 1.1);
+    tl.to("#pulse", { scale: 1.5, duration: 0.35, yoyo: true, repeat: 2, ease: "sine.inOut" }, 3.2);
+    tl.to({}, { duration: 5 }, 0);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.main = tl;
+    tl.seek(0);
+  </script>
+</body>
+</html>

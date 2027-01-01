@@ -24,6 +24,8 @@
     "motion:styles:preview": "tsx scripts/preview-style-craft.ts",
     "motion:styles:install": "tsx scripts/install-style-previews.ts",
     "motion:hyperframes:export": "tsx scripts/export-hyperframes-motion.ts",
+    "media:doctor": "python scripts/check_media_toolchain.py",
+    "whisper:subtitles": "python scripts/whisper_transcribe.py",
     "studio": "pnpm --filter @ys/studio dev",
     "studio:build": "pnpm --filter @ys/studio build",
     "studio:start": "pnpm --filter @ys/studio start",

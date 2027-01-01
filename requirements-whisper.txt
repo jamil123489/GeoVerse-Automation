@@ -1,0 +1,2 @@
+# OpenAI Whisper (MIT) — local speech recognition and Dari-to-English translation
+openai-whisper>=20240930
